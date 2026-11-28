@@ -15,6 +15,7 @@ type Cliente {
     verificadoSet: Boolean
     tipoContribuyente: Int
     activo: Boolean
+    descuentoTopePorcentaje: Float
 }
 
 input ClienteInput {
