@@ -93,6 +93,9 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     private SifenService sifenService;
 
     @Autowired
+    private TopeDescuentoFacturaValidator topeDescuentoValidator;
+
+    @Autowired
     private FacturaLegalService service;
 
     @Autowired
@@ -230,6 +233,11 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             if (pdvId == null) {
                 throw new GraphQLException("pdvId es requerido");
             }
+
+            // Tope de descuento del cliente (o el global): se corta antes de tocar nada. La GraphQLException sale
+            // con su mensaje por el catch de abajo.
+            topeDescuentoValidator.validar(entity.getClienteId(), entity.getDescuentoCobro(),
+                    entity.getTotalFinal(), entity.getDescuento());
 
             // Una sola factura vigente por venta (#221): se corta antes de crear persona o cliente. Sin lock (este
             // metodo no es transaccional); ante una carrera vale el control del builder.
