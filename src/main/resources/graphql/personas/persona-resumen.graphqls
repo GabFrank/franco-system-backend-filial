@@ -1,0 +1,19 @@
+# Usuarios y personas para buscadores y selectores (la misma forma que en el central).
+type PersonaResumen {
+    id: ID
+    nombre: String
+    apodo: String
+    documentoParcial: String
+}
+
+type UsuarioResumen {
+    id: ID
+    nickname: String
+    activo: Boolean
+    persona: PersonaResumen
+}
+
+extend type Query {
+    # Mínimo 2 caracteres, hasta 50 filas.
+    usuariosResumen(texto: String): [UsuarioResumen]
+}
