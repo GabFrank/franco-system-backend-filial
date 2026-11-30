@@ -28,6 +28,9 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     private RolSesionService rolSesionService;
 
     @Autowired
+    private com.franco.dev.service.personas.LimiteBusquedaFacial limiteBusquedaFacial;
+
+    @Autowired
     private UsuarioService service;
 
     @Autowired
@@ -84,8 +87,12 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return service.findAllActivos();
     }
 
+    /** Cuentan todas las búsquedas; la similitud va con dos decimales, como en el central. */
     public UsuarioSimilitudResult usuarioPorEmbedding(List<Double> embedding, List<Integer> excludeIds) {
-        return service.findUsuarioByEmbedding(embedding, excludeIds);
+        limiteBusquedaFacial.exigirDisponible();
+        UsuarioSimilitudResult r = service.findUsuarioByEmbedding(embedding, excludeIds);
+        if (r == null || r.getSimilitud() == null) return r;
+        return new UsuarioSimilitudResult(r.getUsuario(), Math.round(r.getSimilitud() * 100.0) / 100.0);
     }
 
     public List<String> getUsuarioImages(Long id, String type) {
