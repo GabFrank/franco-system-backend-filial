@@ -85,4 +85,26 @@ class TopeDescuentoFacturaValidatorTest {
         global(false, "10");
         assertDoesNotThrow(() -> validator.validar(null, 50000d, 50000d, 50000d));
     }
+
+    @Test
+    void sinTotalFinalNoValida() {
+        cliente("5");
+        global(true, "5");
+        assertDoesNotThrow(() -> validator.validar(5L, 50000d, null, 50000d));
+        verifyNoInteractions(clienteService, configuracionCobroService);
+    }
+
+    @Test
+    void toleraHastaUnaUnidadSobreElTope() {
+        cliente("25");
+        // Base 100.000, tope 25.000: 25.001 entra por la tolerancia de 1 unidad.
+        assertDoesNotThrow(() -> validator.validar(5L, 25001d, 74999d, 25001d));
+    }
+
+    @Test
+    void rechazaPasadaLaTolerancia() {
+        cliente("25");
+        // Base 100.000, tope 25.000: 25.001,01 ya pasa la tolerancia.
+        assertThrows(GraphQLException.class, () -> validator.validar(5L, 25001.01d, 74998.99d, 25001.01d));
+    }
 }

@@ -27,6 +27,10 @@ public class TopeDescuentoFacturaValidator {
         if (descuentoCobro == null || descuentoCobro <= 0) {
             return;
         }
+        // Sin total no hay base para el tope: con base 0 se rechazaria cualquier descuento. Se deja pasar.
+        if (totalFinal == null) {
+            return;
+        }
         BigDecimal pct = null;
         boolean delCliente = false;
         if (clienteId != null) {
@@ -45,7 +49,7 @@ public class TopeDescuentoFacturaValidator {
         if (pct == null) {
             return;
         }
-        double base = (totalFinal == null ? 0d : totalFinal) + (descuento == null ? 0d : descuento);
+        double base = totalFinal + (descuento == null ? 0d : descuento);
         long topeCentesimos = (long) Math.floor(base * pct.doubleValue());
         long pedidoCentesimos = Math.round(descuentoCobro * 100);
         if (pedidoCentesimos > topeCentesimos + TOLERANCIA_CENTESIMOS) {
