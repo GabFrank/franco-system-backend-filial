@@ -31,15 +31,8 @@ public class TopeDescuentoFacturaValidator {
         if (totalFinal == null) {
             return;
         }
-        BigDecimal pct = null;
-        boolean delCliente = false;
-        if (clienteId != null) {
-            Cliente cliente = clienteService.findById(clienteId).orElse(null);
-            if (cliente != null && cliente.getDescuentoTopePorcentaje() != null) {
-                pct = cliente.getDescuentoTopePorcentaje();
-                delCliente = true;
-            }
-        }
+        BigDecimal pct = topePropio(clienteId);
+        boolean delCliente = pct != null;
         if (pct == null) {
             ConfiguracionCobro config = configuracionCobroService.findOrDefault();
             if (config != null && Boolean.TRUE.equals(config.getDescuentoConTope())) {
@@ -50,13 +43,39 @@ public class TopeDescuentoFacturaValidator {
             return;
         }
         double base = totalFinal + (descuento == null ? 0d : descuento);
-        long topeCentesimos = (long) Math.floor(base * pct.doubleValue());
-        long pedidoCentesimos = Math.round(descuentoCobro * 100);
-        if (pedidoCentesimos > topeCentesimos + TOLERANCIA_CENTESIMOS) {
+        if (superaTope(descuentoCobro, base, pct)) {
             String p = pct.stripTrailingZeros().toPlainString();
             throw new GraphQLException(delCliente
                     ? "El descuento supera el tope del cliente (" + p + "%)."
                     : "El descuento supera el tope del " + p + "% del total.");
         }
+    }
+
+    /**
+     * El tope propio del cliente (> 0), o {@code null} si no tiene uno (o no existe): rige el global. Lo usan la
+     * factura y la venta por convenio.
+     */
+    public BigDecimal topePropio(Long clienteId) {
+        if (clienteId == null) {
+            return null;
+        }
+        Cliente cliente = clienteService.findById(clienteId).orElse(null);
+        BigDecimal pct = cliente != null ? cliente.getDescuentoTopePorcentaje() : null;
+        return pct != null && pct.signum() > 0 ? pct : null;
+    }
+
+    /**
+     * Si {@code descuento} pasa el {@code pct}% de {@code base} (las dos en la moneda de la empresa), con la
+     * tolerancia de redondeo. En centesimos, como el desktop.
+     */
+    public static boolean superaTope(double descuento, double base, BigDecimal pct) {
+        long topeCentesimos = (long) Math.floor(base * pct.doubleValue());
+        long pedidoCentesimos = Math.round(descuento * 100);
+        return pedidoCentesimos > topeCentesimos + TOLERANCIA_CENTESIMOS;
+    }
+
+    /** El aviso del tope: solo el porcentaje, sin nombrar pantallas. */
+    public static String mensajeTope(BigDecimal pct) {
+        return "El descuento supera el tope de " + pct.stripTrailingZeros().toPlainString() + "%.";
     }
 }

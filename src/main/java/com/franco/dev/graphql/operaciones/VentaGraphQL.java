@@ -159,6 +159,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
     @Autowired
     private FacturaLegalItemGraphQL facturaLegalItemGraphQL;
     @Autowired
+    private TopeDescuentoFacturaValidator topeDescuentoValidator;
+    @Autowired
     private VentaCreditoGraphQL ventaCreditoGraphQL;
     @Autowired
     private CobroService cobroService;
@@ -277,7 +279,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                     ventaCreditoInput.getUsuarioId(), ventaInput.getCajaId()));
         // Antes de la huella y del primer write: un rechazo no deja nada a medias. Misma condicion que guarda el credito.
         if (ventaCreditoInput != null && ventaCreditoCuotaInputList != null)
-            exigirConvenioSolo(cobroDetalleList, Collections.emptyList());
+            exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList, Collections.emptyList());
 
         // Se reserva la huella de la venta ANTES del primer write. Consultar y recien poblar el
         // cache despues de persistir dejaba pasar a dos requests concurrentes (caja 662).
@@ -1357,7 +1359,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
          pdvCajaService.exigirAccesoARegistroDeCaja(venta.getCaja());
          // Sobre las lineas que llegan y las ya guardadas una a una, antes del descarte de descuentos repetidos.
          if (ventaCreditoInput != null && venta.getCobro() != null)
-             exigirConvenioSolo(cobroDetalleList, cobroDetalleService.findByCobroId(venta.getCobro().getId()));
+             exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList,
+                     cobroDetalleService.findByCobroId(venta.getCobro().getId()));
          VentaEstado estadoAnterior = venta.getEstado();
          try {
              venta.setEstado(VentaEstado.CONCLUIDA);
@@ -1399,30 +1402,68 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
          }
      }
 
-    private void exigirConvenioSolo(List<CobroDetalleInput> entrantes, List<CobroDetalle> guardadas) {
+    /**
+     * Las lineas descuento no cuentan como forma de pago; las demas (en delivery, las que llegan y las ya guardadas,
+     * sin contar dos veces una guardada que vuelve en la lista) tienen que ser CONVENIO. Montos en la moneda de la
+     * empresa (valor x cambio, cambio null = 1, como {@link AjusteCobro}).
+     */
+    private void exigirConvenioSolo(Long clienteId, List<CobroDetalleInput> entrantes, List<CobroDetalle> guardadas) {
         List<String> formasPago = new ArrayList<>();
         boolean conDescuento = false;
-        for (CobroDetalleInput cd : entrantes != null ? entrantes : Collections.<CobroDetalleInput>emptyList()) {
-            conDescuento |= Boolean.TRUE.equals(cd.getDescuento());
-            formasPago.add(cd.getFormaPagoId() == null ? null
-                    : formaPagoService.findById(cd.getFormaPagoId()).map(FormaPago::getDescripcion).orElse(null));
-        }
+        double descuento = 0d;
+        double resto = 0d;
+        Set<Long> idsGuardadas = new HashSet<>();
         for (CobroDetalle cd : guardadas) {
-            conDescuento |= Boolean.TRUE.equals(cd.getDescuento());
-            formasPago.add(cd.getFormaPago() != null ? cd.getFormaPago().getDescripcion() : null);
+            if (cd.getId() != null) idsGuardadas.add(cd.getId());
+            boolean esDescuento = Boolean.TRUE.equals(cd.getDescuento());
+            double monto = enMonedaEmpresa(cd.getValor(), cd.getCambio());
+            if (esDescuento) {
+                conDescuento = true;
+                descuento += monto;
+            } else {
+                formasPago.add(cd.getFormaPago() != null ? cd.getFormaPago().getDescripcion() : null);
+                resto += monto;
+            }
         }
-        exigirConvenioSolo(formasPago, conDescuento);
+        for (CobroDetalleInput cd : entrantes != null ? entrantes : Collections.<CobroDetalleInput>emptyList()) {
+            if (cd.getId() != null && idsGuardadas.contains(cd.getId())) continue;
+            boolean esDescuento = Boolean.TRUE.equals(cd.getDescuento());
+            double monto = enMonedaEmpresa(cd.getValor(), cd.getCambio());
+            if (esDescuento) {
+                conDescuento = true;
+                descuento += monto;
+            } else {
+                formasPago.add(cd.getFormaPagoId() == null ? null
+                        : formaPagoService.findById(cd.getFormaPagoId()).map(FormaPago::getDescripcion).orElse(null));
+                resto += monto;
+            }
+        }
+        BigDecimal topeCliente = conDescuento ? topeDescuentoValidator.topePropio(clienteId) : null;
+        exigirConvenioSolo(formasPago, conDescuento, descuento, resto + descuento, topeCliente);
     }
 
-    /** Una venta por convenio se paga solo por convenio y sin descuento, en cualquier orden y por cualquier monto. */
-    static void exigirConvenioSolo(List<String> formasPago, boolean conDescuento) {
-        if (conDescuento) {
+    private static double enMonedaEmpresa(Double valor, Double cambio) {
+        if (valor == null) return 0d;
+        return Math.abs(valor * (cambio != null ? cambio : 1d));
+    }
+
+    /**
+     * Una venta por convenio se paga solo por convenio, en cualquier orden y por cualquier monto. Descuento solo si el
+     * cliente del credito tiene tope propio ({@code topeCliente}, null = no tiene) y sin pasarlo, medido sobre
+     * {@code totalSinDescontar}.
+     */
+    static void exigirConvenioSolo(List<String> formasPago, boolean conDescuento, double descuento,
+            double totalSinDescontar, BigDecimal topeCliente) {
+        if (conDescuento && topeCliente == null) {
             throw new GraphQLException("No se puede aplicar descuento a una venta por convenio.");
         }
         for (String formaPago : formasPago) {
             if (!"CONVENIO".equals(formaPago)) {
                 throw new GraphQLException("El convenio solo se puede usar como \u00fanica forma de pago.");
             }
+        }
+        if (conDescuento && TopeDescuentoFacturaValidator.superaTope(descuento, totalSinDescontar, topeCliente)) {
+            throw new GraphQLException(TopeDescuentoFacturaValidator.mensajeTope(topeCliente));
         }
     }
 
