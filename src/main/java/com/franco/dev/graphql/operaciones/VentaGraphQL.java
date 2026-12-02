@@ -88,6 +88,7 @@ import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import static java.util.Locale.GERMAN;
 
@@ -99,6 +100,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
     @Autowired
     private AuditorUsuarioId auditorUsuarioId;
+
+    /** Precios reservados para clientes: solo por convenio o con factura a un cliente habilitado. */
+    @Autowired
+    private com.franco.dev.service.productos.PrecioReservadoValidador precioReservadoValidador;
 
     @Autowired
     private com.franco.dev.eventos.EventoEmisor eventoEmisor;
@@ -280,6 +285,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
         // Antes de la huella y del primer write: un rechazo no deja nada a medias. Misma condicion que guarda el credito.
         if (ventaCreditoInput != null && ventaCreditoCuotaInputList != null)
             exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList, Collections.emptyList());
+        if (ventaItemList != null)
+            precioReservadoValidador.exigir(
+                    clienteHabilitante(ventaInput, ventaCreditoInput, ventaCreditoCuotaInputList),
+                    ventaItemList.stream().map(VentaItemInput::getPrecioVentaId).collect(Collectors.toList()));
 
         // Se reserva la huella de la venta ANTES del primer write. Consultar y recien poblar el
         // cache despues de persistir dejaba pasar a dos requests concurrentes (caja 662).
@@ -1361,6 +1370,12 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
          if (ventaCreditoInput != null && venta.getCobro() != null)
              exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList,
                      cobroDetalleService.findByCobroId(venta.getCobro().getId()));
+         // Los items del delivery ya estan guardados: se leen de la base. Habilita el convenio o el cliente de la venta.
+         precioReservadoValidador.exigir(ventaCreditoInput != null ? ventaCreditoInput.getClienteId()
+                         : (venta.getCliente() != null ? venta.getCliente().getId() : null),
+                 ventaItemService.findByVentaId(venta.getId()).stream()
+                         .map(vi -> vi.getPrecioVenta() != null ? vi.getPrecioVenta().getId() : null)
+                         .collect(Collectors.toList()));
          VentaEstado estadoAnterior = venta.getEstado();
          try {
              venta.setEstado(VentaEstado.CONCLUIDA);
@@ -1407,6 +1422,19 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
      * sin contar dos veces una guardada que vuelve en la lista) tienen que ser CONVENIO. Montos en la moneda de la
      * empresa (valor x cambio, cambio null = 1, como {@link AjusteCobro}).
      */
+    /**
+     * El cliente que puede habilitar un precio reservado: el del convenio (misma condicion con la que se
+     * guarda el credito) o, si no, el de la venta. No depende de {@code facturar}: con "Finalizar con
+     * factura" el escritorio emite la factura antes y manda facturar=false con el cliente de la factura,
+     * y con facturar=true el filial factura a nombre del cliente de la venta (#473). En el POS la venta
+     * solo lleva cliente por convenio o por factura. Sin cliente (o el 0, consumidor final) no habilita.
+     */
+    static Long clienteHabilitante(VentaInput ventaInput, VentaCreditoInput ventaCreditoInput,
+                                   List<VentaCreditoCuotaInput> cuotas) {
+        if (ventaCreditoInput != null && cuotas != null) return ventaCreditoInput.getClienteId();
+        return ventaInput != null ? ventaInput.getClienteId() : null;
+    }
+
     private void exigirConvenioSolo(Long clienteId, List<CobroDetalleInput> entrantes, List<CobroDetalle> guardadas) {
         List<String> formasPago = new ArrayList<>();
         boolean conDescuento = false;

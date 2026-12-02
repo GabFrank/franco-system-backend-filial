@@ -116,6 +116,8 @@ class CobroDetalleValorNuloTest {
         ReflectionTestUtils.setField(ventaGraphQL, "deliveryService", deliveryService);
         ReflectionTestUtils.setField(ventaGraphQL, "pdvCajaService", Mockito.mock(com.franco.dev.service.financiero.PdvCajaService.class));
         ReflectionTestUtils.setField(ventaGraphQL, "cobroDetalleService", detalleService);
+        ReflectionTestUtils.setField(ventaGraphQL, "precioReservadoValidador", Mockito.mock(com.franco.dev.service.productos.PrecioReservadoValidador.class));
+        ReflectionTestUtils.setField(ventaGraphQL, "ventaItemService", Mockito.mock(com.franco.dev.service.operaciones.VentaItemService.class));
         ReflectionTestUtils.setField(ventaGraphQL, "cobroDetalleGraphQL", detalles);
         ReflectionTestUtils.setField(ventaGraphQL, "eventoEmisor", Mockito.mock(com.franco.dev.eventos.EventoEmisor.class));
         com.franco.dev.graphql.operaciones.input.VentaInput vi = new com.franco.dev.graphql.operaciones.input.VentaInput();

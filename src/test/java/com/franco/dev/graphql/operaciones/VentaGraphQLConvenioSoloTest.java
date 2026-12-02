@@ -55,6 +55,8 @@ class VentaGraphQLConvenioSoloTest {
     @Mock private CobroGraphQL cobroGraphQL;
     @Mock private FormaPagoService formaPagoService;
     @Mock private VentaDuplicadaCacheService ventaDuplicadaCacheService;
+    @Mock private com.franco.dev.service.productos.PrecioReservadoValidador precioReservadoValidador;
+    @Mock private com.franco.dev.service.operaciones.VentaItemService ventaItemService;
     @Mock private AuditorUsuarioId auditorUsuarioId;
     @Mock private ClienteService clienteService;
     @Mock private ConfiguracionCobroService configuracionCobroService;
