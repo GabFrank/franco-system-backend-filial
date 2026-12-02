@@ -152,10 +152,19 @@ class VentaGraphQLPrecioReservadoTest {
     }
 
     @Test
-    void clienteEnLaVentaSinFacturaNoAlcanza() {
-        // Sin convenio ni factura el cliente de la venta no habilita el precio.
-        assertEquals(RESERVADO, mensaje(() -> saveVenta(55L, items(10L), false, null,
-                Collections.singletonList(linea(1L)))));
+    void facturaManualDelEscritorioConClienteHabilitadoPasa() {
+        // "Finalizar con factura" (F12): el escritorio emite la factura antes y guarda la venta con
+        // facturar=false y el cliente de la factura en la venta.
+        siguioDeLargo();
+        assertThrows(IllegalStateException.class, () -> saveVenta(55L, items(10L), false, null,
+                Collections.singletonList(linea(1L))));
+    }
+
+    @Test
+    void cobroRapidoSinClienteRechaza() {
+        // F8: facturar=null y sin cliente (consumidor final).
+        assertEquals(RESERVADO, mensaje(() -> ventaGraphQL.saveVenta(ventaInput(null), items(10L), null,
+                Collections.singletonList(linea(1L)), false, null, null, null, null, null, null, null, null)));
     }
 
     @Test
@@ -199,6 +208,10 @@ class VentaGraphQLPrecioReservadoTest {
     // --- saveVentaDelivery ---
 
     private void ventaDelivery(Long... precioIds) {
+        ventaDeliveryDe(null, precioIds);
+    }
+
+    private void ventaDeliveryDe(Long clienteId, Long... precioIds) {
         Delivery d = new Delivery();
         d.setId(10L);
         when(deliveryService.findById(10L)).thenReturn(Optional.of(d));
@@ -209,6 +222,11 @@ class VentaGraphQLPrecioReservadoTest {
         Cobro c = new Cobro();
         c.setId(30L);
         v.setCobro(c);
+        if (clienteId != null) {
+            com.franco.dev.domain.personas.Cliente cl = new com.franco.dev.domain.personas.Cliente();
+            cl.setId(clienteId);
+            v.setCliente(cl);
+        }
         when(service.findById(5L)).thenReturn(Optional.of(v));
         when(cobroDetalleService.findByCobroId(30L)).thenReturn(Collections.emptyList());
         List<VentaItem> guardados = new ArrayList<>();
@@ -245,5 +263,19 @@ class VentaGraphQLPrecioReservadoTest {
         GraphQLException e = assertThrows(GraphQLException.class,
                 () -> saveVentaDelivery(Collections.singletonList(linea(3L)), creditoDe(55L)));
         assertNotEquals(RESERVADO, e.getMessage());
+    }
+
+    @Test
+    void deliveryConClienteHabilitadoEnLaVentaPasaLaRegla() {
+        ventaDeliveryDe(55L, 10L);
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> saveVentaDelivery(Collections.singletonList(linea(1L)), null));
+        assertNotEquals(RESERVADO, e.getMessage());
+    }
+
+    @Test
+    void deliveryConOtroClienteEnLaVentaRechaza() {
+        ventaDeliveryDe(56L, 10L);
+        assertEquals(RESERVADO, mensaje(() -> saveVentaDelivery(Collections.singletonList(linea(1L)), null)));
     }
 }

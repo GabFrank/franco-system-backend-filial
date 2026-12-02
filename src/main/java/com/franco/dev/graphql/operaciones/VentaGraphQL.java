@@ -287,7 +287,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList, Collections.emptyList());
         if (ventaItemList != null)
             precioReservadoValidador.exigir(
-                    clienteHabilitante(ventaInput, ventaCreditoInput, ventaCreditoCuotaInputList, facturar),
+                    clienteHabilitante(ventaInput, ventaCreditoInput, ventaCreditoCuotaInputList),
                     ventaItemList.stream().map(VentaItemInput::getPrecioVentaId).collect(Collectors.toList()));
 
         // Se reserva la huella de la venta ANTES del primer write. Consultar y recien poblar el
@@ -1370,8 +1370,9 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
          if (ventaCreditoInput != null && venta.getCobro() != null)
              exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList,
                      cobroDetalleService.findByCobroId(venta.getCobro().getId()));
-         // Los items del delivery ya estan guardados: se leen de la base. Aca solo habilita el convenio.
-         precioReservadoValidador.exigir(ventaCreditoInput != null ? ventaCreditoInput.getClienteId() : null,
+         // Los items del delivery ya estan guardados: se leen de la base. Habilita el convenio o el cliente de la venta.
+         precioReservadoValidador.exigir(ventaCreditoInput != null ? ventaCreditoInput.getClienteId()
+                         : (venta.getCliente() != null ? venta.getCliente().getId() : null),
                  ventaItemService.findByVentaId(venta.getId()).stream()
                          .map(vi -> vi.getPrecioVenta() != null ? vi.getPrecioVenta().getId() : null)
                          .collect(Collectors.toList()));
@@ -1423,13 +1424,15 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
      */
     /**
      * El cliente que puede habilitar un precio reservado: el del convenio (misma condicion con la que se
-     * guarda el credito) o, si la venta sale con factura, el de la venta. Sin ninguno de los dos, null.
+     * guarda el credito) o, si no, el de la venta. No depende de {@code facturar}: con "Finalizar con
+     * factura" el escritorio emite la factura antes y manda facturar=false con el cliente de la factura,
+     * y con facturar=true el filial factura a nombre del cliente de la venta (#473). En el POS la venta
+     * solo lleva cliente por convenio o por factura. Sin cliente (o el 0, consumidor final) no habilita.
      */
     static Long clienteHabilitante(VentaInput ventaInput, VentaCreditoInput ventaCreditoInput,
-                                   List<VentaCreditoCuotaInput> cuotas, Boolean facturar) {
+                                   List<VentaCreditoCuotaInput> cuotas) {
         if (ventaCreditoInput != null && cuotas != null) return ventaCreditoInput.getClienteId();
-        if (Boolean.TRUE.equals(facturar) && ventaInput != null) return ventaInput.getClienteId();
-        return null;
+        return ventaInput != null ? ventaInput.getClienteId() : null;
     }
 
     private void exigirConvenioSolo(Long clienteId, List<CobroDetalleInput> entrantes, List<CobroDetalle> guardadas) {
