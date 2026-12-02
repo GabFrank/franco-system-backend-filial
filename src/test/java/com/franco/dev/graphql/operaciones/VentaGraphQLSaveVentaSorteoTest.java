@@ -48,6 +48,8 @@ class VentaGraphQLSaveVentaSorteoTest {
 
     @Mock private AuditorUsuarioId auditorUsuarioId;
     @Mock private VentaDuplicadaCacheService ventaDuplicadaCacheService;
+    @Mock private com.franco.dev.service.productos.PrecioReservadoValidador precioReservadoValidador;
+    @Mock private com.franco.dev.service.operaciones.VentaItemService ventaItemService;
     @Mock private ConfiguracionFacturacionLector configuracionFacturacionLector;
     @Mock private PoliticaFacturacionService politicaFacturacionService;
     @Mock private CobroGraphQL cobroGraphQL;
