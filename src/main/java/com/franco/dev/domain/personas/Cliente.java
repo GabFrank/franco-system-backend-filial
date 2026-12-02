@@ -13,6 +13,7 @@ import org.hibernate.annotations.TypeDef;
 
 import javax.persistence.*;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -64,6 +65,9 @@ public class Cliente implements Serializable {
 
     @Column(name = "tipo_contribuyente")
     private Integer tipoContribuyente;
+
+    @Column(name = "descuento_tope_porcentaje")
+    private BigDecimal descuentoTopePorcentaje;
 }
 
 

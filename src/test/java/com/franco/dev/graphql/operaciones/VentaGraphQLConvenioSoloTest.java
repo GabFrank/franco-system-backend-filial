@@ -10,12 +10,16 @@ import com.franco.dev.graphql.financiero.input.VentaCreditoInput;
 import com.franco.dev.graphql.operaciones.input.CobroDetalleInput;
 import com.franco.dev.graphql.operaciones.input.DeliveryInput;
 import com.franco.dev.graphql.operaciones.input.VentaInput;
+import com.franco.dev.domain.personas.Cliente;
+import com.franco.dev.service.financiero.ConfiguracionCobroService;
 import com.franco.dev.service.financiero.FormaPagoService;
+import com.franco.dev.service.financiero.TopeDescuentoFacturaValidator;
 import com.franco.dev.service.financiero.PdvCajaService;
 import com.franco.dev.service.operaciones.CobroDetalleService;
 import com.franco.dev.service.operaciones.DeliveryService;
 import com.franco.dev.service.operaciones.VentaDuplicadaCacheService;
 import com.franco.dev.service.operaciones.VentaService;
+import com.franco.dev.service.personas.ClienteService;
 import com.franco.dev.service.seguridad.AuditorUsuarioId;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +28,9 @@ import org.junit.jupiter.api.function.Executable;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -50,6 +56,8 @@ class VentaGraphQLConvenioSoloTest {
     @Mock private FormaPagoService formaPagoService;
     @Mock private VentaDuplicadaCacheService ventaDuplicadaCacheService;
     @Mock private AuditorUsuarioId auditorUsuarioId;
+    @Mock private ClienteService clienteService;
+    @Mock private ConfiguracionCobroService configuracionCobroService;
     @InjectMocks private VentaGraphQL ventaGraphQL;
 
     @BeforeEach
@@ -59,6 +67,17 @@ class VentaGraphQLConvenioSoloTest {
         when(formaPagoService.findById(1L)).thenReturn(Optional.of(formaPago("EFECTIVO")));
         when(formaPagoService.findById(2L)).thenReturn(Optional.of(formaPago("TARJETA")));
         when(formaPagoService.findById(3L)).thenReturn(Optional.of(formaPago("CONVENIO")));
+        // El tope del cliente se lee de verdad (con el cliente mockeado): misma lectura que la factura.
+        ReflectionTestUtils.setField(ventaGraphQL, "topeDescuentoValidator",
+                new TopeDescuentoFacturaValidator(clienteService, configuracionCobroService));
+        when(clienteService.findById(5L)).thenReturn(Optional.of(cliente(new BigDecimal("10"))));
+        when(clienteService.findById(6L)).thenReturn(Optional.of(cliente(null)));
+    }
+
+    private static Cliente cliente(BigDecimal tope) {
+        Cliente c = new Cliente();
+        c.setDescuentoTopePorcentaje(tope);
+        return c;
     }
 
     private static FormaPago formaPago(String descripcion) {
@@ -75,6 +94,19 @@ class VentaGraphQLConvenioSoloTest {
         return cd;
     }
 
+    private static CobroDetalleInput linea(long formaPagoId, boolean descuento, double valor) {
+        CobroDetalleInput cd = linea(formaPagoId, descuento);
+        cd.setValor(valor);
+        cd.setCambio(1d);
+        return cd;
+    }
+
+    private static VentaCreditoInput creditoDe(Long clienteId) {
+        VentaCreditoInput v = new VentaCreditoInput();
+        v.setClienteId(clienteId);
+        return v;
+    }
+
     private static String mensaje(Executable e) {
         return assertThrows(GraphQLException.class, e).getMessage();
     }
@@ -83,23 +115,23 @@ class VentaGraphQLConvenioSoloTest {
 
     @Test
     void soloConvenioPasa() {
-        assertDoesNotThrow(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO"), false));
+        assertDoesNotThrow(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO"), false, 0d, 0d, null));
     }
 
     @Test
     void convenioConOtraFormaEnCualquierOrdenSeRechaza() {
-        assertEquals(MEZCLA, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO", "EFECTIVO"), false)));
-        assertEquals(MEZCLA, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("TARJETA", "CONVENIO"), false)));
+        assertEquals(MEZCLA, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO", "EFECTIVO"), false, 0d, 0d, null)));
+        assertEquals(MEZCLA, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("TARJETA", "CONVENIO"), false, 0d, 0d, null)));
     }
 
     @Test
     void formaDePagoDesconocidaSeRechaza() {
-        assertEquals(MEZCLA, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO", null), false)));
+        assertEquals(MEZCLA, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO", null), false, 0d, 0d, null)));
     }
 
     @Test
     void convenioConDescuentoSeRechaza() {
-        assertEquals(DESCUENTO, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO"), true)));
+        assertEquals(DESCUENTO, mensaje(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO"), true, 0d, 0d, null)));
     }
 
     // --- saveVenta ---
@@ -137,6 +169,71 @@ class VentaGraphQLConvenioSoloTest {
         List<CobroDetalleInput> lineas = Arrays.asList(linea(1L, false), linea(1L, true));
         assertThrows(IllegalStateException.class, () -> saveVenta(lineas, null, null));
         assertThrows(IllegalStateException.class, () -> saveVenta(lineas, new VentaCreditoInput(), null));
+    }
+
+    // --- convenio con el descuento del cliente (tope propio 10%) ---
+
+    /** Para comprobar que la regla dejo pasar: la huella es lo primero que se escribe despues. */
+    private void siguioDeLargo() {
+        when(ventaDuplicadaCacheService.reservar(any(), any())).thenThrow(new IllegalStateException("siguio"));
+    }
+
+    @Test
+    void convenioConDescuentoDentroDelTopeDelClientePasa() {
+        siguioDeLargo();
+        // 100.000 sin descontar: 10.000 de descuento (el tope justo) y 90.000 por convenio.
+        List<CobroDetalleInput> lineas = Arrays.asList(linea(3L, false, 90000), linea(1L, true, 10000));
+        assertThrows(IllegalStateException.class, () -> saveVenta(lineas, creditoDe(5L), new ArrayList<>()));
+    }
+
+    @Test
+    void convenioConDescuentoDentroDeLaToleranciaPasa() {
+        siguioDeLargo();
+        List<CobroDetalleInput> lineas = Arrays.asList(linea(3L, false, 89999), linea(1L, true, 10001));
+        assertThrows(IllegalStateException.class, () -> saveVenta(lineas, creditoDe(5L), new ArrayList<>()));
+    }
+
+    @Test
+    void convenioConDescuentoSobreElTopeDelClienteSeRechaza() {
+        List<CobroDetalleInput> lineas = Arrays.asList(linea(3L, false, 88000), linea(1L, true, 12000));
+        assertEquals("El descuento supera el tope de 10%.",
+                mensaje(() -> saveVenta(lineas, creditoDe(5L), new ArrayList<>())));
+        verifyNoInteractions(ventaDuplicadaCacheService, cobroGraphQL);
+    }
+
+    @Test
+    void convenioConDescuentoYClienteSinTopeSeRechazaComoAntes() {
+        List<CobroDetalleInput> lineas = Arrays.asList(linea(3L, false, 95000), linea(1L, true, 5000));
+        assertEquals(DESCUENTO, mensaje(() -> saveVenta(lineas, creditoDe(6L), new ArrayList<>())));
+        assertEquals(DESCUENTO, mensaje(() -> saveVenta(lineas, creditoDe(99L), new ArrayList<>())));
+        verifyNoInteractions(ventaDuplicadaCacheService, cobroGraphQL);
+    }
+
+    @Test
+    void convenioConDescuentoDelClienteYOtraFormaDePagoSeRechaza() {
+        List<CobroDetalleInput> lineas = Arrays.asList(
+                linea(3L, false, 50000), linea(1L, false, 45000), linea(1L, true, 5000));
+        assertEquals(MEZCLA, mensaje(() -> saveVenta(lineas, creditoDe(5L), new ArrayList<>())));
+        verifyNoInteractions(ventaDuplicadaCacheService, cobroGraphQL);
+    }
+
+    @Test
+    void convenioSinDescuentoSigueIgual() {
+        siguioDeLargo();
+        assertThrows(IllegalStateException.class,
+                () -> saveVenta(Collections.singletonList(linea(3L, false, 100000)), creditoDe(6L), new ArrayList<>()));
+        assertEquals(MEZCLA, mensaje(() -> saveVenta(
+                Arrays.asList(linea(3L, false, 50000), linea(2L, false, 50000)), creditoDe(5L), new ArrayList<>())));
+        // Sin descuento no se consulta el tope del cliente.
+        verify(clienteService, never()).findById(any());
+    }
+
+    @Test
+    void reglaConDescuentoEnMonedaDeLaEmpresa() {
+        BigDecimal diez = new BigDecimal("10");
+        assertDoesNotThrow(() -> VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO"), true, 10000d, 100000d, diez));
+        assertEquals("El descuento supera el tope de 10%.", mensaje(() ->
+                VentaGraphQL.exigirConvenioSolo(Arrays.asList("CONVENIO"), true, 10101d, 100000d, diez)));
     }
 
     // --- saveVentaDelivery ---
@@ -195,5 +292,23 @@ class VentaGraphQLConvenioSoloTest {
                 () -> saveVentaDelivery(Collections.singletonList(linea(1L, false)), null));
         assertNotEquals(MEZCLA, e.getMessage());
         assertNotEquals(DESCUENTO, e.getMessage());
+    }
+
+    @Test
+    void deliveryConDescuentoGuardadoDelClienteDentroDelTopePasaLaRegla() {
+        // El descuento ya guardado vuelve en la lista (replay, mismo id): no cuenta dos veces.
+        CobroDetalle desc = guardada("EFECTIVO", true);
+        desc.setId(70L);
+        desc.setValor(10000d);
+        desc.setCambio(1d);
+        ventaDelivery(Collections.singletonList(desc));
+        CobroDetalleInput replay = linea(1L, true, 10000);
+        replay.setId(70L);
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> saveVentaDelivery(Arrays.asList(replay, linea(3L, false, 90000)), creditoDe(5L)));
+        // Sigue de largo hasta guardar las lineas (falla mas adelante por los mocks, no por la regla).
+        assertNotEquals(MEZCLA, e.getMessage());
+        assertNotEquals(DESCUENTO, e.getMessage());
+        assertNotEquals("El descuento supera el tope de 10%.", e.getMessage());
     }
 }

@@ -34,6 +34,7 @@ class FacturaLegalGraphQLCajaTest {
     @Mock private PdvCajaService pdvCajaService;
     @Mock private FacturaLegalBuilder facturaLegalBuilder;
 
+    @Mock private com.franco.dev.service.financiero.TopeDescuentoFacturaValidator topeDescuentoValidator;
     @InjectMocks private FacturaLegalGraphQL facturaLegalGraphQL;
 
     @Mock private VentaService ventaService;

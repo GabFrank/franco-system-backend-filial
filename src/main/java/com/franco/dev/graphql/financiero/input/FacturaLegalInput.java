@@ -33,6 +33,8 @@ public class FacturaLegalInput implements Serializable {
     private Boolean activo;
     private Long usuarioId;
     private Double descuento;
+    /** Descuento otorgado en el cobro; se valida contra el tope del cliente o el global. */
+    private Double descuentoCobro;
     private String monedaExtranjera;
     private Double tipoCambio;
 }
