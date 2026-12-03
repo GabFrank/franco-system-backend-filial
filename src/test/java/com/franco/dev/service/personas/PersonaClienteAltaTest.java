@@ -96,4 +96,41 @@ class PersonaClienteAltaTest {
         assertThrows(IllegalStateException.class, () -> clienteService.save(new Cliente()));
         verify(clientes, never()).save(any());
     }
+
+    /** #134: el pais de una persona que ya existe se graba local, sin save (que la rechazaria) ni central. */
+    @Test
+    void asignarPais_esUnUpdateLocalYLoAvisaAlCentral() {
+        Persona p = delCentral();
+        com.franco.dev.domain.general.Pais brasil = new com.franco.dev.domain.general.Pais();
+        brasil.setId(2L);
+
+        when(personas.actualizarPais(321L, 2L)).thenReturn(1);
+
+        personaService.asignarPais(p, brasil, 410L);
+
+        verify(personas).actualizarPais(321L, 2L);
+        assertSame(brasil, p.getPais());
+        // #666: el central lo graba solo si no tiene; la persona no pasa por el alta ni la edicion
+        verify(central).syncPais(321L, 2L);
+        verifyNoMoreInteractions(central);
+        verify(personas, never()).save(any());
+    }
+
+    /** #134: desde la caja no se cambia un pais ya cargado (el UPDATE solo toca pais_id nulo). */
+    @Test
+    void asignarPais_noCambiaUnPaisYaCargado() {
+        Persona p = delCentral();
+        com.franco.dev.domain.general.Pais paraguay = new com.franco.dev.domain.general.Pais();
+        paraguay.setId(1L);
+        p.setPais(paraguay);
+        com.franco.dev.domain.general.Pais brasil = new com.franco.dev.domain.general.Pais();
+        brasil.setId(2L);
+        when(personas.actualizarPais(321L, 2L)).thenReturn(0);
+
+        personaService.asignarPais(p, brasil, 410L);
+
+        assertSame(paraguay, p.getPais());
+        // el central puede no tenerlo (cargado antes de #666): igual se le avisa, alla tambien es solo si es nulo
+        verify(central).syncPais(321L, 2L);
+    }
 }

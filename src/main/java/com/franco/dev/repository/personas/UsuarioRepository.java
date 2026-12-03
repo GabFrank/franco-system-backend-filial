@@ -10,6 +10,17 @@ import java.util.Optional;
 
 public interface UsuarioRepository extends HelperRepository<Usuario, Long> {
 
+    /** Buscador acotado: id de usuario o de persona exacto, nickname o nombre parcial, documento completo. */
+    @Query("select u from Usuario u join u.persona p " +
+            "where u.id = :id or p.id = :id " +
+            "or UPPER(u.nickname) like :like escape '!' or UPPER(p.nombre) like :like escape '!' " +
+            "or p.documento = :documento " +
+            "order by p.nombre, u.id")
+    List<Usuario> buscarResumen(@org.springframework.data.repository.query.Param("id") Long id,
+                                @org.springframework.data.repository.query.Param("like") String like,
+                                @org.springframework.data.repository.query.Param("documento") String documento,
+                                org.springframework.data.domain.Pageable pageable);
+
     default Class<Usuario> getEntityClass() {
         return Usuario.class;
     }

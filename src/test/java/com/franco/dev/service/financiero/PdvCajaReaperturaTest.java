@@ -123,31 +123,32 @@ class PdvCajaReaperturaTest {
     void cajaAbiertaSeRechaza() {
         caja.setActivo(true);
         caja.setConteoCierre(null);
-        assertEquals("La caja ya esta abierta", service.motivoNoSePuedeReabrir(caja, ahora));
+        assertEquals("La caja ya esta abierta", service.motivoNoSePuedeReabrir(caja));
     }
 
     @Test
     void cajaVerificadaSeRechaza() {
         caja.setVerificado(true);
-        assertTrue(service.motivoNoSePuedeReabrir(caja, ahora).contains("verificada"));
+        assertTrue(service.motivoNoSePuedeReabrir(caja).contains("verificada"));
     }
 
     @Test
-    void cerradaOtroDiaSeRechaza() {
-        caja.setFechaCierre(ahora.minusDays(1));
-        assertTrue(service.motivoNoSePuedeReabrir(caja, ahora).contains("mismo dia"));
+    void cerradaUnDiaAnteriorSePuedeReabrir() {
+        caja.setFechaCierre(ahora.minusDays(5));
+        assertNull(service.motivoNoSePuedeReabrir(caja));
+        assertTrue(service.reabrirCaja(CAJA, "cerrada por error").getActivo());
     }
 
     @Test
     void maletinUsadoPorUnaCajaPosteriorSeRechaza() {
         when(repository.existsByMaletinIdAndIdGreaterThan(MALETIN, CAJA)).thenReturn(true);
-        assertTrue(service.motivoNoSePuedeReabrir(caja, ahora).contains("otra caja con el maletin M7"));
+        assertTrue(service.motivoNoSePuedeReabrir(caja).contains("otra caja con el maletin M7"));
     }
 
     @Test
     void maletinEnUsoSeRechaza() {
         when(repository.existsByMaletinIdAndActivoTrueAndIdNot(MALETIN, CAJA)).thenReturn(true);
-        assertTrue(service.motivoNoSePuedeReabrir(caja, ahora).contains("en uso"));
+        assertTrue(service.motivoNoSePuedeReabrir(caja).contains("en uso"));
     }
 
     @Test
@@ -155,7 +156,7 @@ class PdvCajaReaperturaTest {
         PdvCaja otra = new PdvCaja();
         otra.setId(CAJA + 1);
         when(repository.findByUsuarioIdAndActivo(CAJERO, true)).thenReturn(Arrays.asList(otra));
-        assertEquals("El cajero ya tiene otra caja abierta", service.motivoNoSePuedeReabrir(caja, ahora));
+        assertEquals("El cajero ya tiene otra caja abierta", service.motivoNoSePuedeReabrir(caja));
     }
 
     @Test

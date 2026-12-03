@@ -36,6 +36,7 @@ class FacturaLegalGraphQLFacturaUnicaTest {
     @Mock private PersonaService personaService;
     @Mock private FacturaLegalBuilder facturaLegalBuilder;
 
+    @Mock private com.franco.dev.service.financiero.TopeDescuentoFacturaValidator topeDescuentoValidator;
     @InjectMocks private FacturaLegalGraphQL facturaLegalGraphQL;
 
     private Venta venta;

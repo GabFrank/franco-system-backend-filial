@@ -21,6 +21,7 @@ public class FacturaLegalInput implements Serializable {
     private String ruc;
     private String direccion;
     private String email;
+    private Long paisId;
     private String cdc;
     private Double ivaParcial0;
     private Double ivaParcial5;
@@ -32,6 +33,8 @@ public class FacturaLegalInput implements Serializable {
     private Boolean activo;
     private Long usuarioId;
     private Double descuento;
+    /** Descuento otorgado en el cobro; se valida contra el tope del cliente o el global. */
+    private Double descuentoCobro;
     private String monedaExtranjera;
     private Double tipoCambio;
 }
