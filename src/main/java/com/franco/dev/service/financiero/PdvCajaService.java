@@ -900,7 +900,7 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
         if (caja == null) {
             throw new GraphQLException("No se encontro la caja id=" + cajaId + " en esta sucursal");
         }
-        String motivoRechazo = motivoNoSePuedeReabrir(caja, LocalDateTime.now());
+        String motivoRechazo = motivoNoSePuedeReabrir(caja);
         if (motivoRechazo != null) {
             throw new GraphQLException(motivoRechazo);
         }
@@ -955,10 +955,13 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
 
     /**
      * Por que no se puede reabrir la caja, o null si se puede. Las reglas del issue #662: cerrada,
-     * sin verificar, cerrada el mismo dia, maletin sin una caja posterior y libre, cajero sin otra
-     * caja abierta. No mira {@code estado}: esta NULL en todas las cajas (ver CLAUDE.md).
+     * sin verificar, maletin sin una caja posterior y libre, cajero sin otra caja abierta. No mira
+     * {@code estado}: esta NULL en todas las cajas (ver CLAUDE.md).
+     * <p>Sin limite de fecha: una caja cerrada en un dia anterior tambien se reabre. Antes solo se
+     * permitia el mismo dia del cierre, y una caja cerrada por error despues de medianoche (o
+     * detectada al dia siguiente) ya no se podia corregir.
      */
-    String motivoNoSePuedeReabrir(PdvCaja caja, LocalDateTime ahora) {
+    String motivoNoSePuedeReabrir(PdvCaja caja) {
         if (caja.getConteoCierre() == null) {
             return Boolean.TRUE.equals(caja.getActivo())
                     ? "La caja ya esta abierta"
@@ -966,10 +969,6 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
         }
         if (Boolean.TRUE.equals(caja.getVerificado())) {
             return "La caja ya fue verificada, no se puede reabrir";
-        }
-        LocalDateTime cierre = caja.getFechaCierre();
-        if (cierre == null || !cierre.toLocalDate().equals(ahora.toLocalDate())) {
-            return "Solo se puede reabrir una caja el mismo dia de su cierre";
         }
         if (caja.getMaletin() != null) {
             Long maletinId = caja.getMaletin().getId();
