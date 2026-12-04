@@ -1,11 +1,7 @@
 package com.franco.dev.graphql.operaciones.resolver;
 
-import com.franco.dev.domain.operaciones.Entrada;
-import com.franco.dev.domain.operaciones.EntradaItem;
 import com.franco.dev.domain.operaciones.Inventario;
 import com.franco.dev.domain.operaciones.InventarioProducto;
-import com.franco.dev.service.operaciones.EntradaItemService;
-import com.franco.dev.service.operaciones.EntradaService;
 import com.franco.dev.service.operaciones.InventarioProductoService;
 import com.franco.dev.service.operaciones.InventarioService;
 import graphql.kickstart.tools.GraphQLResolver;

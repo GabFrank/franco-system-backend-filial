@@ -3,7 +3,6 @@ package com.franco.dev.service.impresion;
 import com.franco.dev.graphql.financiero.FacturaLegalGraphQL;
 import com.franco.dev.graphql.operaciones.VentaGraphQL;
 import com.franco.dev.graphql.print.PrintGraphQL;
-import com.franco.dev.print.operaciones.MovimientoPrintService;
 import com.franco.dev.service.financiero.FacturaService;
 import com.franco.dev.service.utils.PrintingService;
 import com.franco.dev.utilitarios.print.escpos.EscPos;
@@ -27,7 +26,7 @@ class ImpresionSinStreamCompartidoTest {
     @Test
     void ningunBeanDeImpresionGuardaElStreamEnUnCampo() {
         Class<?>[] beans = {FacturaLegalGraphQL.class, VentaGraphQL.class, ImpresionService.class,
-                PrintingService.class, MovimientoPrintService.class, FacturaService.class, PrintGraphQL.class};
+                PrintingService.class, FacturaService.class, PrintGraphQL.class};
         List<String> compartidos = new ArrayList<>();
         for (Class<?> bean : beans) {
             for (Field f : bean.getDeclaredFields()) {
