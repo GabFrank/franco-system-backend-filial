@@ -15,10 +15,14 @@
 -- La publicacion de subida se reconoce como en V115.3: publica operaciones.venta y no empieza con
 -- 'central_' (bodega_filial24_pub, filial1_pub, filial_farmacia_5_pub...). IDEMPOTENTE.
 --
--- ERRORES: si vence el lock_timeout (el ALTER toma ShareUpdateExclusiveLock: choca con VACUUM o
--- ANALYZE, no con las ventas) o falta el permiso, queda un WARNING y la migracion sigue. Abortar
--- dejaria la filial reintentando el arranque cada 15 min (check-update); la tabla publicada es el
--- estado de hoy y se saca a mano: ALTER PUBLICATION <pub> DROP TABLE financiero.movimiento_caja.
+-- Solo se saca si la publicacion la nombra (pg_publication_rel). Si le llega por FOR TABLES IN
+-- SCHEMA, DROP TABLE no aplica: queda un WARNING.
+--
+-- ERRORES: cualquier error al sacarla (lock_timeout vencido, permiso, otro) deja un WARNING y la
+-- migracion sigue. El ALTER toma ShareUpdateExclusiveLock: no choca con las ventas, si con un
+-- VACUUM/ANALYZE manual o el autovacuum antiwraparound (el autovacuum comun se cancela solo).
+-- Abortar dejaria la filial reintentando el arranque cada 15 min (check-update); la tabla publicada
+-- es el estado de hoy y se saca a mano: ALTER PUBLICATION <pub> DROP TABLE financiero.movimiento_caja.
 --
 -- REFRESH: no hace falta. El publisher deja de mandar la tabla; la suscripcion del central la saca
 -- de pg_subscription_rel en su proximo REFRESH.
@@ -45,16 +49,23 @@ BEGIN
     LOOP
         v_hay_subida := true;
         IF NOT EXISTS (
-            SELECT 1 FROM pg_publication_tables x
-            WHERE x.pubname = v_pub AND x.schemaname = 'financiero' AND x.tablename = 'movimiento_caja'
+            SELECT 1 FROM pg_publication_rel r JOIN pg_publication p ON p.oid = r.prpubid
+            WHERE p.pubname = v_pub AND r.prrelid = to_regclass('financiero.movimiento_caja')
         ) THEN
-            RAISE NOTICE 'financiero.movimiento_caja no esta en %', v_pub;
+            IF EXISTS (
+                SELECT 1 FROM pg_publication_tables x
+                WHERE x.pubname = v_pub AND x.schemaname = 'financiero' AND x.tablename = 'movimiento_caja'
+            ) THEN
+                RAISE WARNING 'financiero.movimiento_caja llega a % por schema, no se puede sacar sola (#165). Revisar a mano.', v_pub;
+            ELSE
+                RAISE NOTICE 'financiero.movimiento_caja no esta en %', v_pub;
+            END IF;
             CONTINUE;
         END IF;
         BEGIN
             EXECUTE format('ALTER PUBLICATION %I DROP TABLE financiero.movimiento_caja', v_pub);
             RAISE NOTICE 'financiero.movimiento_caja sacada de % (#165)', v_pub;
-        EXCEPTION WHEN lock_not_available OR insufficient_privilege THEN
+        EXCEPTION WHEN OTHERS THEN
             RAISE WARNING 'No se pudo sacar financiero.movimiento_caja de % (#165): %. Sacarla a mano.', v_pub, SQLERRM;
         END;
     END LOOP;
