@@ -2,7 +2,6 @@ package com.franco.dev.domain.financiero;
 
 import com.franco.dev.domain.financiero.enums.EstadoRetiro;
 import com.franco.dev.domain.general.Pais;
-import com.franco.dev.domain.operaciones.enums.TipoEntrada;
 import com.franco.dev.domain.personas.Funcionario;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.utilitarios.PostgreSQLEnumType;
