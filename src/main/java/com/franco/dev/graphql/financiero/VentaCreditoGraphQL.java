@@ -1,11 +1,9 @@
 package com.franco.dev.graphql.financiero;
 
 import com.franco.dev.domain.empresarial.Sucursal;
-import com.franco.dev.domain.financiero.MovimientoPersonas;
 import com.franco.dev.domain.financiero.VentaCredito;
 import com.franco.dev.domain.financiero.VentaCreditoCuota;
 import com.franco.dev.domain.financiero.enums.EstadoVentaCredito;
-import com.franco.dev.domain.financiero.enums.TipoMovimientoPersonas;
 import com.franco.dev.domain.operaciones.Delivery;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.VentaItem;
@@ -15,7 +13,6 @@ import com.franco.dev.graphql.operaciones.VentaGraphQL;
 import com.franco.dev.graphql.operaciones.input.CobroDetalleInput;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.CambioService;
-import com.franco.dev.service.financiero.MovimientoPersonasService;
 import com.franco.dev.service.financiero.VentaCreditoCuotaService;
 import com.franco.dev.service.financiero.VentaCreditoService;
 import com.franco.dev.service.general.PaisService;
@@ -91,9 +88,6 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     private VentaCreditoCuotasGraphQL ventaCreditoCuotasGraphQL;
 
     @Autowired
-    private MovimientoPersonasService movimientoPersonasService;
-
-    @Autowired
     private VentaGraphQL ventaGraphQL;
 
     @Autowired
@@ -161,16 +155,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             for (VentaCreditoCuotaInput vc : ventaCreditoCuotaInputList) {
                 vc.setVentaCreditoId(e.getId());
                 vc.setUsuarioId(input.getUsuarioId());
-                VentaCreditoCuota ventaCreditoCuota = ventaCreditoCuotasGraphQL.saveVentaCreditoCuota(vc);
-                if (ventaCreditoCuota != null) {
-                    MovimientoPersonas movimientoPersonas = new MovimientoPersonas();
-                    movimientoPersonas.setVencimiento(ventaCreditoCuota.getVencimiento());
-                    movimientoPersonas.setPersona(e.getCliente().getPersona());
-                    movimientoPersonas.setActivo(true);
-                    movimientoPersonas.setReferenciaId(ventaCreditoCuota.getId());
-                    movimientoPersonas.setTipo(TipoMovimientoPersonas.VENTA_CREDITO);
-                    movimientoPersonas.setValorTotal(vc.getValor() * -1);
-                }
+                ventaCreditoCuotasGraphQL.saveVentaCreditoCuota(vc);
             }
         }
         return e;
