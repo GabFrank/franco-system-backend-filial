@@ -2,16 +2,19 @@ package com.franco.dev.service.financiero;
 
 import com.franco.dev.domain.financiero.ConfiguracionCobro;
 import com.franco.dev.domain.personas.Cliente;
+import com.franco.dev.domain.personas.GrupoConvenio;
+import com.franco.dev.service.personas.GrupoConvenioFuente;
 import com.franco.dev.service.personas.ClienteService;
 import graphql.GraphQLException;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 /**
- * Valida que el descuento de cobro de una factura no pase el tope: el del cliente si lo tiene, o el global
- * de la configuracion de cobro si esta habilitado. Misma cuenta que {@code topeDescuento} del desktop.
+ * Valida que el descuento de cobro de una factura no pase el tope: el del cliente si lo tiene, si no el de
+ * su grupo de convenio principal activo (#735), o el global de la configuracion de cobro si esta habilitado. Misma cuenta que {@code topeDescuento} del desktop.
  */
 @Service
 @AllArgsConstructor
@@ -22,6 +25,7 @@ public class TopeDescuentoFacturaValidator {
 
     private final ClienteService clienteService;
     private final ConfiguracionCobroService configuracionCobroService;
+    private final GrupoConvenioFuente grupoConvenioFuente;
 
     public void validar(Long clienteId, Double descuentoCobro, Double totalFinal, Double descuento) {
         if (descuentoCobro == null || descuentoCobro <= 0) {
@@ -31,8 +35,15 @@ public class TopeDescuentoFacturaValidator {
         if (totalFinal == null) {
             return;
         }
-        BigDecimal pct = topePropio(clienteId);
-        boolean delCliente = pct != null;
+        BigDecimal pct = topeDelCliente(clienteId);
+        String origen = pct != null ? "del cliente" : null;
+        if (pct == null) {
+            Optional<GrupoConvenio> grupo = grupoConTope(clienteId);
+            if (grupo.isPresent()) {
+                pct = grupo.get().getDescuentoTopePorcentaje();
+                origen = "del grupo " + grupo.get().getNombre();
+            }
+        }
         if (pct == null) {
             ConfiguracionCobro config = configuracionCobroService.findOrDefault();
             if (config != null && Boolean.TRUE.equals(config.getDescuentoConTope())) {
@@ -45,23 +56,37 @@ public class TopeDescuentoFacturaValidator {
         double base = totalFinal + (descuento == null ? 0d : descuento);
         if (superaTope(descuentoCobro, base, pct)) {
             String p = pct.stripTrailingZeros().toPlainString();
-            throw new GraphQLException(delCliente
-                    ? "El descuento supera el tope del cliente (" + p + "%)."
+            throw new GraphQLException(origen != null
+                    ? "El descuento supera el tope " + origen + " (" + p + "%)."
                     : "El descuento supera el tope del " + p + "% del total.");
         }
     }
 
     /**
-     * El tope propio del cliente (> 0), o {@code null} si no tiene uno (o no existe): rige el global. Lo usan la
-     * factura y la venta por convenio.
+     * El tope que no es el global: el propio del cliente (> 0) o, si no tiene, el de su grupo de convenio principal
+     * activo (> 0). {@code null} = rige el global. Lo usan la factura y la venta por convenio, donde habilita el
+     * descuento (#291, #735).
      */
     public BigDecimal topePropio(Long clienteId) {
+        BigDecimal pct = topeDelCliente(clienteId);
+        if (pct != null) return pct;
+        return grupoConTope(clienteId).map(GrupoConvenio::getDescuentoTopePorcentaje).orElse(null);
+    }
+
+    private BigDecimal topeDelCliente(Long clienteId) {
         if (clienteId == null) {
             return null;
         }
         Cliente cliente = clienteService.findById(clienteId).orElse(null);
         BigDecimal pct = cliente != null ? cliente.getDescuentoTopePorcentaje() : null;
         return pct != null && pct.signum() > 0 ? pct : null;
+    }
+
+    /** El grupo principal activo del cliente, solo si tiene un tope (> 0). */
+    private Optional<GrupoConvenio> grupoConTope(Long clienteId) {
+        if (clienteId == null) return Optional.empty();
+        return grupoConvenioFuente.principalActivo(clienteId)
+                .filter(g -> g.getDescuentoTopePorcentaje() != null && g.getDescuentoTopePorcentaje().signum() > 0);
     }
 
     /**

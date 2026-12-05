@@ -2,6 +2,8 @@ package com.franco.dev.service.financiero;
 
 import com.franco.dev.domain.financiero.ConfiguracionCobro;
 import com.franco.dev.domain.personas.Cliente;
+import com.franco.dev.domain.personas.GrupoConvenio;
+import com.franco.dev.service.personas.GrupoConvenioFuente;
 import com.franco.dev.service.personas.ClienteService;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,13 +21,14 @@ class TopeDescuentoFacturaValidatorTest {
 
     @Mock private ClienteService clienteService;
     @Mock private ConfiguracionCobroService configuracionCobroService;
+    @Mock private GrupoConvenioFuente grupoFuente;
 
     private TopeDescuentoFacturaValidator validator;
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.initMocks(this);
-        validator = new TopeDescuentoFacturaValidator(clienteService, configuracionCobroService);
+        validator = new TopeDescuentoFacturaValidator(clienteService, configuracionCobroService, grupoFuente);
     }
 
     private void cliente(String tope) {
@@ -42,10 +45,57 @@ class TopeDescuentoFacturaValidatorTest {
         when(configuracionCobroService.findOrDefault()).thenReturn(cfg);
     }
 
+    private void grupo(String nombre, String tope) {
+        GrupoConvenio g = new GrupoConvenio(3L, nombre, tope == null ? null : new BigDecimal(tope), null, true);
+        when(grupoFuente.principalActivo(5L)).thenReturn(Optional.of(g));
+    }
+
+    @Test
+    void clienteSinTopeConGrupoUsaElDelGrupo() {
+        cliente(null);
+        grupo("Bodega", "30");
+        global(true, "10");
+        assertEquals(0, new BigDecimal("30").compareTo(validator.topePropio(5L)));
+        assertDoesNotThrow(() -> validator.validar(5L, 25000d, 75000d, 25000d));
+    }
+
+    @Test
+    void topeDelClienteGanaAlDelGrupo() {
+        cliente("10");
+        grupo("Bodega", "30");
+        assertEquals(0, new BigDecimal("10").compareTo(validator.topePropio(5L)));
+    }
+
+    @Test
+    void grupoSinTopeCaeAlGlobal() {
+        cliente(null);
+        grupo("Bodega", null);
+        global(true, "10");
+        assertNull(validator.topePropio(5L));
+        assertThrows(GraphQLException.class, () -> validator.validar(5L, 11000d, 89000d, 11000d));
+    }
+
+    @Test
+    void sinGrupoActivoNoHayTopePropio() {
+        cliente(null);
+        when(grupoFuente.principalActivo(5L)).thenReturn(Optional.empty());
+        assertNull(validator.topePropio(5L));
+    }
+
+    @Test
+    void mensajeNombraAlGrupo() {
+        cliente(null);
+        grupo("Bodega", "20");
+        global(true, "10");
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> validator.validar(5L, 25000d, 75000d, 25000d));
+        assertTrue(e.getMessage().contains("del grupo Bodega (20%)"), e.getMessage());
+    }
+
     @Test
     void sinDescuentoCobroNoValida() {
         assertDoesNotThrow(() -> validator.validar(5L, null, 80000d, 20000d));
-        verifyNoInteractions(clienteService, configuracionCobroService);
+        verifyNoInteractions(clienteService, configuracionCobroService, grupoFuente);
     }
 
     @Test
@@ -91,7 +141,7 @@ class TopeDescuentoFacturaValidatorTest {
         cliente("5");
         global(true, "5");
         assertDoesNotThrow(() -> validator.validar(5L, 50000d, null, 50000d));
-        verifyNoInteractions(clienteService, configuracionCobroService);
+        verifyNoInteractions(clienteService, configuracionCobroService, grupoFuente);
     }
 
     @Test
