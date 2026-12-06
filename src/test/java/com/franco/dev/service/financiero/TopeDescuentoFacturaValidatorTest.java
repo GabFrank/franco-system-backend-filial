@@ -60,9 +60,26 @@ class TopeDescuentoFacturaValidatorTest {
     }
 
     @Test
-    void topeDelClienteGanaAlDelGrupo() {
+    void topeDelGrupoGanaAlDelCliente() {
         cliente("10");
         grupo("Bodega", "30");
+        assertEquals(0, new BigDecimal("30").compareTo(validator.topePropio(5L)));
+    }
+
+    @Test
+    void conGrupoConTopeElMensajeNombraAlGrupoAunqueElClienteTengaTope() {
+        cliente("50");
+        grupo("Bodega", "20");
+        global(true, "10");
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> validator.validar(5L, 25000d, 75000d, 25000d));
+        assertTrue(e.getMessage().contains("del grupo Bodega (20%)"), e.getMessage());
+    }
+
+    @Test
+    void grupoSinTopeDejaElTopeDelCliente() {
+        cliente("10");
+        grupo("Bodega", null);
         assertEquals(0, new BigDecimal("10").compareTo(validator.topePropio(5L)));
     }
 

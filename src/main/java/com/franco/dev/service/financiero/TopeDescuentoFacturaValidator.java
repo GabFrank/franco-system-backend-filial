@@ -35,14 +35,16 @@ public class TopeDescuentoFacturaValidator {
         if (totalFinal == null) {
             return;
         }
-        BigDecimal pct = topeDelCliente(clienteId);
-        String origen = pct != null ? "del cliente" : null;
-        if (pct == null) {
-            Optional<GrupoConvenio> grupo = grupoConTope(clienteId);
-            if (grupo.isPresent()) {
-                pct = grupo.get().getDescuentoTopePorcentaje();
-                origen = "del grupo " + grupo.get().getNombre();
-            }
+        // El grupo principal con tope manda sobre el del cliente (#735): el cliente no puede tener uno propio ahi.
+        BigDecimal pct = null;
+        String origen = null;
+        Optional<GrupoConvenio> grupo = grupoConTope(clienteId);
+        if (grupo.isPresent()) {
+            pct = grupo.get().getDescuentoTopePorcentaje();
+            origen = "del grupo " + grupo.get().getNombre();
+        } else {
+            pct = topeDelCliente(clienteId);
+            if (pct != null) origen = "del cliente";
         }
         if (pct == null) {
             ConfiguracionCobro config = configuracionCobroService.findOrDefault();
@@ -63,14 +65,13 @@ public class TopeDescuentoFacturaValidator {
     }
 
     /**
-     * El tope que no es el global: el propio del cliente (> 0) o, si no tiene, el de su grupo de convenio principal
-     * activo (> 0). {@code null} = rige el global. Lo usan la factura y la venta por convenio, donde habilita el
-     * descuento (#291, #735).
+     * El tope que no es el global: el del grupo de convenio principal activo (> 0) o, si el grupo no tiene, el propio
+     * del cliente (> 0). {@code null} = rige el global. Lo usan la factura y la venta por convenio, donde habilita el
+     * descuento (#291, #735). El grupo manda: con grupo con tope, el del cliente no rige.
      */
     public BigDecimal topePropio(Long clienteId) {
-        BigDecimal pct = topeDelCliente(clienteId);
-        if (pct != null) return pct;
-        return grupoConTope(clienteId).map(GrupoConvenio::getDescuentoTopePorcentaje).orElse(null);
+        Optional<BigDecimal> delGrupo = grupoConTope(clienteId).map(GrupoConvenio::getDescuentoTopePorcentaje);
+        return delGrupo.isPresent() ? delGrupo.get() : topeDelCliente(clienteId);
     }
 
     private BigDecimal topeDelCliente(Long clienteId) {
