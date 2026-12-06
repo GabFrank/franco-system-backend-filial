@@ -60,6 +60,7 @@ class VentaGraphQLConvenioSoloTest {
     @Mock private AuditorUsuarioId auditorUsuarioId;
     @Mock private ClienteService clienteService;
     @Mock private ConfiguracionCobroService configuracionCobroService;
+    @Mock private com.franco.dev.service.personas.GrupoConvenioFuente grupoConvenioFuente;
     @InjectMocks private VentaGraphQL ventaGraphQL;
 
     @BeforeEach
@@ -71,7 +72,7 @@ class VentaGraphQLConvenioSoloTest {
         when(formaPagoService.findById(3L)).thenReturn(Optional.of(formaPago("CONVENIO")));
         // El tope del cliente se lee de verdad (con el cliente mockeado): misma lectura que la factura.
         ReflectionTestUtils.setField(ventaGraphQL, "topeDescuentoValidator",
-                new TopeDescuentoFacturaValidator(clienteService, configuracionCobroService));
+                new TopeDescuentoFacturaValidator(clienteService, configuracionCobroService, grupoConvenioFuente));
         when(clienteService.findById(5L)).thenReturn(Optional.of(cliente(new BigDecimal("10"))));
         when(clienteService.findById(6L)).thenReturn(Optional.of(cliente(null)));
     }
@@ -186,6 +187,16 @@ class VentaGraphQLConvenioSoloTest {
         // 100.000 sin descontar: 10.000 de descuento (el tope justo) y 90.000 por convenio.
         List<CobroDetalleInput> lineas = Arrays.asList(linea(3L, false, 90000), linea(1L, true, 10000));
         assertThrows(IllegalStateException.class, () -> saveVenta(lineas, creditoDe(5L), new ArrayList<>()));
+    }
+
+    @Test
+    void convenioConDescuentoYClienteSinTopeConGrupoConTopePasa() {
+        // #735: el cliente 6 no tiene tope propio, pero su grupo principal (Bodega, 10%) habilita el descuento.
+        when(grupoConvenioFuente.principalActivo(6L)).thenReturn(Optional.of(
+                new com.franco.dev.domain.personas.GrupoConvenio(3L, "Bodega", new BigDecimal("10"), null, true)));
+        siguioDeLargo();
+        List<CobroDetalleInput> lineas = Arrays.asList(linea(3L, false, 90000), linea(1L, true, 10000));
+        assertThrows(IllegalStateException.class, () -> saveVenta(lineas, creditoDe(6L), new ArrayList<>()));
     }
 
     @Test
