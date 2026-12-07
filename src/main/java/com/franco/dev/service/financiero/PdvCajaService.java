@@ -507,6 +507,7 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
                     if (venta.getEstado() == VentaEstado.CONCLUIDA
                             || venta.getEstado() == VentaEstado.EN_VERIFICACION) {
                         for (CobroDetalle cobroDetalle : cobroDetalleList) {
+                            if (lineaIncompleta(cobroDetalle)) continue;
                             // Un descuento en otra moneda que la de la empresa (PDV en USD, fase 4) se
                             // perdia: solo se sumaban los de guaranies en efectivo.
                             Double descuentoOtraMoneda = descuentoEnOtraMoneda(cobroDetalle);
@@ -514,6 +515,7 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
                                 totalDescuento += descuentoOtraMoneda;
                                 continue;
                             }
+                            if (cobroDetalle.getFormaPago() == null) continue; // #286: sin forma de pago no se sabe a qué total va
                             if (cobroDetalle.getMoneda().getDenominacion().contains("GUARANI")) {
                                 if (cobroDetalle.getFormaPago().getDescripcion().contains("EFECTIVO")) {
                                     if (cobroDetalle.getDescuento() != null && cobroDetalle.getDescuento()) {
@@ -574,7 +576,7 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
                         // Una cancelada no toca vuelto, descuento ni aumento: nunca los sumo arriba.
                         // Restar el vuelto (negativo) lo sumaba y la caja daba faltante (caja 7440).
                         for (CobroDetalle cobroDetalle : cobroDetalleList) {
-                            if (!Boolean.TRUE.equals(cobroDetalle.getPago())) {
+                            if (!Boolean.TRUE.equals(cobroDetalle.getPago()) || lineaIncompleta(cobroDetalle)) {
                                 continue;
                             }
                             if (cobroDetalle.getMoneda().getDenominacion().contains("GUARANI")) {
@@ -667,7 +669,11 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
 
     public Page<PdvCaja> findAllWithFilters(Long cajaId, PdvCajaEstado estado, Long maletinId, Long cajeroId,
             String fechaInicio, String fechaFin, Long sucId, Boolean verificado, Pageable pageable) {
-        return repository.findAllWithFilters(cajaId, estado, maletinId, cajeroId,
+        // pdv_caja.estado no lo escribe nadie (NULL en todas): filtrar por el daba 0 filas sin avisar (#148)
+        if (estado != null) {
+            throw new GraphQLException("El filtro por estado de caja no esta soportado: use verificado.");
+        }
+        return repository.findAllWithFilters(cajaId, maletinId, cajeroId,
                 fechaInicio != null ? stringToDate(fechaInicio) : null,
                 fechaFin != null ? stringToDate(fechaFin) : null, sucId, verificado, pageable);
     }
@@ -894,7 +900,7 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
         if (caja == null) {
             throw new GraphQLException("No se encontro la caja id=" + cajaId + " en esta sucursal");
         }
-        String motivoRechazo = motivoNoSePuedeReabrir(caja, LocalDateTime.now());
+        String motivoRechazo = motivoNoSePuedeReabrir(caja);
         if (motivoRechazo != null) {
             throw new GraphQLException(motivoRechazo);
         }
@@ -949,10 +955,13 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
 
     /**
      * Por que no se puede reabrir la caja, o null si se puede. Las reglas del issue #662: cerrada,
-     * sin verificar, cerrada el mismo dia, maletin sin una caja posterior y libre, cajero sin otra
-     * caja abierta. No mira {@code estado}: esta NULL en todas las cajas (ver CLAUDE.md).
+     * sin verificar, maletin sin una caja posterior y libre, cajero sin otra caja abierta. No mira
+     * {@code estado}: esta NULL en todas las cajas (ver CLAUDE.md).
+     * <p>Sin limite de fecha: una caja cerrada en un dia anterior tambien se reabre. Antes solo se
+     * permitia el mismo dia del cierre, y una caja cerrada por error despues de medianoche (o
+     * detectada al dia siguiente) ya no se podia corregir.
      */
-    String motivoNoSePuedeReabrir(PdvCaja caja, LocalDateTime ahora) {
+    String motivoNoSePuedeReabrir(PdvCaja caja) {
         if (caja.getConteoCierre() == null) {
             return Boolean.TRUE.equals(caja.getActivo())
                     ? "La caja ya esta abierta"
@@ -960,10 +969,6 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
         }
         if (Boolean.TRUE.equals(caja.getVerificado())) {
             return "La caja ya fue verificada, no se puede reabrir";
-        }
-        LocalDateTime cierre = caja.getFechaCierre();
-        if (cierre == null || !cierre.toLocalDate().equals(ahora.toLocalDate())) {
-            return "Solo se puede reabrir una caja el mismo dia de su cierre";
         }
         if (caja.getMaletin() != null) {
             Long maletinId = caja.getMaletin().getId();
@@ -1034,6 +1039,14 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository> {
             }
             throw new GraphQLException("Hay otra operación en curso en esta caja. Reintentá en unos segundos.");
         }
+    }
+
+    /**
+     * Una línea sin monto o sin moneda no suma: con una sola así el balance de toda la caja lanzaba NPE y
+     * no se podía retirar (#286, filial 18, caja 2996). La forma de pago se mira aparte, solo donde se lee.
+     */
+    static boolean lineaIncompleta(CobroDetalle cd) {
+        return cd.getValor() == null || cd.getMoneda() == null;
     }
 
     /** Un monto nulo cuenta como 0. */

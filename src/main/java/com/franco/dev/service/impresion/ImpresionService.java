@@ -398,6 +398,16 @@ public class ImpresionService {
                 } else {
                     escpos.writeLF("Cajero: " + gastoDto.getUsuario().getPersona().getNombre());
                 }
+                String autorizador = nombreAutorizadorGasto(gastoDto);
+                if (autorizador != null) {
+                    String linea = "Autorizado por: " + autorizador;
+                    if (linea.length() <= 32) {
+                        escpos.writeLF(linea);
+                    } else {
+                        escpos.writeLF("Autorizado por:");
+                        escpos.writeLF(autorizador.length() > 32 ? autorizador.substring(0, 32) : autorizador);
+                    }
+                }
                 escpos.writeLF("Fecha " + gastoDto.getFecha().format(formatter));
                 String tipoGastoTexto = "SIN TIPO DE GASTO";
                 if (gastoDto.getTipoGasto() != null) {
@@ -440,17 +450,8 @@ public class ImpresionService {
                 } else {
                     escpos.writeLF(center, gastoDto.getResponsable().getPersona().getNombre());
                 }
-                if (gastoDto.getAutorizadoPor() != null) {
-                    escpos.writeLF("--------------------------------");
-                    escpos.feed(4);
-                    escpos.writeLF(center, ".......................");
-                    escpos.writeLF(center, "AUTORIZACION");
-                    if (gastoDto.getAutorizadoPor().getPersona().getNombre().length() > 23) {
-                        escpos.writeLF(center, gastoDto.getAutorizadoPor().getPersona().getNombre().substring(0, 23));
-                    } else {
-                        escpos.writeLF(center, gastoDto.getAutorizadoPor().getPersona().getNombre());
-                    }
-                }
+                // Sin firma de autorizacion: quien autoriza suele ser administrativo y no esta en la
+                // sucursal; su nombre ya va en "Autorizado por" debajo del cajero.
                 escpos.feed(5);
                 escpos.cut(EscPos.CutMode.FULL);
                 escpos.close();
@@ -462,6 +463,19 @@ public class ImpresionService {
         }
         log.warn("No se pudo imprimir el gasto: no se encontro la impresora {}", printerName);
         return false;
+    }
+
+    /**
+     * Quien autorizo el gasto: el autorizador de la solicitud (pre_gasto) y, si no sale de una solicitud,
+     * el funcionario que lo autorizo en la caja. Null si nadie lo autorizo.
+     */
+    static String nombreAutorizadorGasto(GastoDto gastoDto) {
+        String nombre = gastoDto.getAutorizadoPorSolicitud();
+        if ((nombre == null || nombre.trim().isEmpty()) && gastoDto.getAutorizadoPor() != null
+                && gastoDto.getAutorizadoPor().getPersona() != null) {
+            nombre = gastoDto.getAutorizadoPor().getPersona().getNombre();
+        }
+        return nombre == null || nombre.trim().isEmpty() ? null : nombre.trim().toUpperCase();
     }
 
     public void printVueltoGasto(GastoDto gastoDto) {
@@ -691,9 +705,9 @@ public class ImpresionService {
             EscPos escpos = new EscPos(salida);
 
             // ⚠️ Este feed NO es decoracion: sin el, la impresora se come los primeros bytes del
-            // trabajo --viene de un corte-- y lo que se pierde es el encabezado y el `GS` que abre
-            // el comando del QR, con lo cual el resto del comando sale impreso como texto
-            // ("(k1E1..."). Medido con papel el 2026-09-16: una linea de sacrificio y sale todo.
+            // trabajo --viene de un corte--. Medido con papel el 2026-09-16, cuando el QR iba con el
+            // comando nativo: se perdia el `GS` y el resto salia como texto ("(k1E1..."). Desde #282
+            // el QR es una imagen ESC *, pero lo que se pierde sigue siendo el comienzo del trabajo.
             escpos.feed(1);
 
             // Un solo renglon de encabezado. Lo unico que el cajero necesita leer de un vistazo es

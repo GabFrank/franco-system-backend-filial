@@ -6,6 +6,7 @@ import com.franco.dev.service.operaciones.MonedaVenta;
 import com.franco.dev.domain.EmbebedPrimaryKey;
 import com.franco.dev.domain.empresarial.Sucursal;
 import com.franco.dev.domain.financiero.FacturaLegal;
+import com.franco.dev.domain.financiero.FormaPago;
 import com.franco.dev.domain.financiero.Moneda;
 import com.franco.dev.domain.financiero.VentaCredito;
 import com.franco.dev.domain.operaciones.Cobro;
@@ -13,7 +14,6 @@ import com.franco.dev.domain.operaciones.CobroDetalle;
 import com.franco.dev.domain.operaciones.Delivery;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.VentaItem;
-import com.franco.dev.domain.operaciones.dto.VentaPorPeriodoV1Dto;
 import com.franco.dev.domain.operaciones.enums.DeliveryEstado;
 import com.franco.dev.domain.operaciones.enums.VentaEstado;
 import com.franco.dev.graphql.financiero.FacturaLegalGraphQL;
@@ -88,6 +88,7 @@ import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import static java.util.Locale.GERMAN;
 
@@ -99,6 +100,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
     @Autowired
     private AuditorUsuarioId auditorUsuarioId;
+
+    /** Precios reservados para clientes: solo por convenio o con factura a un cliente habilitado. */
+    @Autowired
+    private com.franco.dev.service.productos.PrecioReservadoValidador precioReservadoValidador;
 
     @Autowired
     private com.franco.dev.eventos.EventoEmisor eventoEmisor;
@@ -158,6 +163,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
     private FacturaLegalService facturaLegalService;
     @Autowired
     private FacturaLegalItemGraphQL facturaLegalItemGraphQL;
+    @Autowired
+    private TopeDescuentoFacturaValidator topeDescuentoValidator;
     @Autowired
     private VentaCreditoGraphQL ventaCreditoGraphQL;
     @Autowired
@@ -275,6 +282,13 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
         if (ventaCreditoInput != null)
             ventaCreditoInput.setUsuarioId(auditorUsuarioId.firmanteSecundario(op,
                     ventaCreditoInput.getUsuarioId(), ventaInput.getCajaId()));
+        // Antes de la huella y del primer write: un rechazo no deja nada a medias. Misma condicion que guarda el credito.
+        if (ventaCreditoInput != null && ventaCreditoCuotaInputList != null)
+            exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList, Collections.emptyList());
+        if (ventaItemList != null)
+            precioReservadoValidador.exigir(
+                    clienteHabilitante(ventaInput, ventaCreditoInput, ventaCreditoCuotaInputList),
+                    ventaItemList.stream().map(VentaItemInput::getPrecioVentaId).collect(Collectors.toList()));
 
         // Se reserva la huella de la venta ANTES del primer write. Consultar y recien poblar el
         // cache despues de persistir dejaba pasar a dos requests concurrentes (caja 662).
@@ -1352,6 +1366,16 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
              throw new GraphQLException("La venta no corresponde a este delivery");
          }
          pdvCajaService.exigirAccesoARegistroDeCaja(venta.getCaja());
+         // Sobre las lineas que llegan y las ya guardadas una a una, antes del descarte de descuentos repetidos.
+         if (ventaCreditoInput != null && venta.getCobro() != null)
+             exigirConvenioSolo(ventaCreditoInput.getClienteId(), cobroDetalleList,
+                     cobroDetalleService.findByCobroId(venta.getCobro().getId()));
+         // Los items del delivery ya estan guardados: se leen de la base. Habilita el convenio o el cliente de la venta.
+         precioReservadoValidador.exigir(ventaCreditoInput != null ? ventaCreditoInput.getClienteId()
+                         : (venta.getCliente() != null ? venta.getCliente().getId() : null),
+                 ventaItemService.findByVentaId(venta.getId()).stream()
+                         .map(vi -> vi.getPrecioVenta() != null ? vi.getPrecioVenta().getId() : null)
+                         .collect(Collectors.toList()));
          VentaEstado estadoAnterior = venta.getEstado();
          try {
              venta.setEstado(VentaEstado.CONCLUIDA);
@@ -1368,7 +1392,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                   }
               }
               for (CobroDetalleInput cd : cobroDetalleList) {
-                  if (cd.getDescuento() != null && cd.getDescuento()) {
+                  // Un descuento sin monto se descarta en guardarDetalle: no cuenta como el descuento (#286)
+                  if (cd.getDescuento() != null && cd.getDescuento() && cd.getValor() != null) {
                       if (discountApplied) continue;
                       discountApplied = true;
                   }
@@ -1391,6 +1416,84 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
              throw new GraphQLException("Ocurrio un problema, favor contactar con RRHH");
          }
      }
+
+    /**
+     * Las lineas descuento no cuentan como forma de pago; las demas (en delivery, las que llegan y las ya guardadas,
+     * sin contar dos veces una guardada que vuelve en la lista) tienen que ser CONVENIO. Montos en la moneda de la
+     * empresa (valor x cambio, cambio null = 1, como {@link AjusteCobro}).
+     */
+    /**
+     * El cliente que puede habilitar un precio reservado: el del convenio (misma condicion con la que se
+     * guarda el credito) o, si no, el de la venta. No depende de {@code facturar}: con "Finalizar con
+     * factura" el escritorio emite la factura antes y manda facturar=false con el cliente de la factura,
+     * y con facturar=true el filial factura a nombre del cliente de la venta (#473). En el POS la venta
+     * solo lleva cliente por convenio o por factura. Sin cliente (o el 0, consumidor final) no habilita.
+     */
+    static Long clienteHabilitante(VentaInput ventaInput, VentaCreditoInput ventaCreditoInput,
+                                   List<VentaCreditoCuotaInput> cuotas) {
+        if (ventaCreditoInput != null && cuotas != null) return ventaCreditoInput.getClienteId();
+        return ventaInput != null ? ventaInput.getClienteId() : null;
+    }
+
+    private void exigirConvenioSolo(Long clienteId, List<CobroDetalleInput> entrantes, List<CobroDetalle> guardadas) {
+        List<String> formasPago = new ArrayList<>();
+        boolean conDescuento = false;
+        double descuento = 0d;
+        double resto = 0d;
+        Set<Long> idsGuardadas = new HashSet<>();
+        for (CobroDetalle cd : guardadas) {
+            if (cd.getId() != null) idsGuardadas.add(cd.getId());
+            boolean esDescuento = Boolean.TRUE.equals(cd.getDescuento());
+            double monto = enMonedaEmpresa(cd.getValor(), cd.getCambio());
+            if (esDescuento) {
+                conDescuento = true;
+                descuento += monto;
+            } else {
+                formasPago.add(cd.getFormaPago() != null ? cd.getFormaPago().getDescripcion() : null);
+                resto += monto;
+            }
+        }
+        for (CobroDetalleInput cd : entrantes != null ? entrantes : Collections.<CobroDetalleInput>emptyList()) {
+            if (cd.getId() != null && idsGuardadas.contains(cd.getId())) continue;
+            boolean esDescuento = Boolean.TRUE.equals(cd.getDescuento());
+            double monto = enMonedaEmpresa(cd.getValor(), cd.getCambio());
+            if (esDescuento) {
+                conDescuento = true;
+                descuento += monto;
+            } else {
+                formasPago.add(cd.getFormaPagoId() == null ? null
+                        : formaPagoService.findById(cd.getFormaPagoId()).map(FormaPago::getDescripcion).orElse(null));
+                resto += monto;
+            }
+        }
+        BigDecimal topeCliente = conDescuento ? topeDescuentoValidator.topePropio(clienteId) : null;
+        exigirConvenioSolo(formasPago, conDescuento, descuento, resto + descuento, topeCliente);
+    }
+
+    private static double enMonedaEmpresa(Double valor, Double cambio) {
+        if (valor == null) return 0d;
+        return Math.abs(valor * (cambio != null ? cambio : 1d));
+    }
+
+    /**
+     * Una venta por convenio se paga solo por convenio, en cualquier orden y por cualquier monto. Descuento solo si el
+     * cliente del credito tiene tope propio ({@code topeCliente}, null = no tiene) y sin pasarlo, medido sobre
+     * {@code totalSinDescontar}.
+     */
+    static void exigirConvenioSolo(List<String> formasPago, boolean conDescuento, double descuento,
+            double totalSinDescontar, BigDecimal topeCliente) {
+        if (conDescuento && topeCliente == null) {
+            throw new GraphQLException("No se puede aplicar descuento a una venta por convenio.");
+        }
+        for (String formaPago : formasPago) {
+            if (!"CONVENIO".equals(formaPago)) {
+                throw new GraphQLException("El convenio solo se puede usar como \u00fanica forma de pago.");
+            }
+        }
+        if (conDescuento && TopeDescuentoFacturaValidator.superaTope(descuento, totalSinDescontar, topeCliente)) {
+            throw new GraphQLException(TopeDescuentoFacturaValidator.mensajeTope(topeCliente));
+        }
+    }
 
     public Page<Venta> ventasPorCajaId(Long idVenta, Long idCaja, Integer page, Integer size, Boolean asc, Long sucId,
             Long formaPago, VentaEstado estado, Boolean isDelivery, Long monedaId, Boolean conDescuento, Boolean conAumento) {
@@ -1476,7 +1579,4 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
         return impresionService.printSorteoTickets(tickets, printerName, local, null);
     }
 
-    public List<VentaPorPeriodoV1Dto> ventaPorPeriodo(String inicio, String fin, Long sucId) {
-        return service.ventaPorPeriodo(inicio, fin);
-    }
 }
