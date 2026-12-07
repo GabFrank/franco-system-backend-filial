@@ -1,43 +1,35 @@
 package com.franco.dev.domain.productos;
 
-import com.franco.dev.domain.personas.Usuario;
-import com.franco.dev.domain.productos.enums.TipoConservacion;
-import com.franco.dev.utilitarios.PostgreSQLEnumType;
+import com.franco.dev.config.Identifiable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.Type;
-import org.hibernate.annotations.TypeDef;
 
 import javax.persistence.*;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/** Espejo de productos.combo: lo escribe el central y llega por replicacion. */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
 @Entity
 @Table(name = "combo", schema = "productos")
-public class Combo implements Serializable {
+public class Combo implements Identifiable<Long> {
 
     private static final long serialVersionUID = 1L;
 
     @Id
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "producto_id", nullable = true)
-    private Producto producto;
+    private String codigo;
 
-    private Double valorTotal;
+    private String descripcion;
+
+    private Boolean activo;
+
+    @Column(name = "todas_sucursales")
+    private Boolean todasSucursales;
 
     @Column(name = "creado_en")
     private LocalDateTime creadoEn;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "usuario_id", nullable = true)
-    private Usuario usuario;
 }
-
-
-
