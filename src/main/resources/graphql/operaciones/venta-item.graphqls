@@ -42,6 +42,10 @@ input VentaItemInput {
     precioCotizacion: Float
     # Precio unitario en la moneda de la venta (V111.5); precio va siempre en la de la empresa.
     precioEnMoneda: Float
+    # Combo con el que el PDV cargo el item (V125.1). Omitir = item suelto.
+    comboId: Int
+    # Cuantos combos de comboId tiene la venta (igual en cada linea del combo). Solo con comboId.
+    comboCantidad: Int
 }
 
 # Lote elegido a mano para un item de venta. La cantidad va EN UNIDADES BASE, la misma unidad que
