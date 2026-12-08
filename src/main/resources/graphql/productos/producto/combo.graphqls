@@ -4,6 +4,8 @@ type Combo {
     descripcion: String
     activo: Boolean
     todasSucursales: Boolean
+    # Precio del combo en guaranies; null = la suma de sus productos.
+    precio: Float
     comboItens: [ComboItem]
 }
 

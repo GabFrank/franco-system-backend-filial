@@ -44,8 +44,11 @@ CREATE TABLE IF NOT EXISTS productos.combo (
     activo           BOOLEAN,
     todas_sucursales BOOLEAN,
     usuario_id       BIGINT,
-    creado_en        TIMESTAMP
+    creado_en        TIMESTAMP,
+    precio           NUMERIC
 );
+-- La tabla pudo crearse antes sin el precio (base de prueba): se agrega si falta.
+ALTER TABLE productos.combo ADD COLUMN IF NOT EXISTS precio NUMERIC;
 
 CREATE TABLE IF NOT EXISTS productos.combo_item (
     id              BIGSERIAL PRIMARY KEY,
