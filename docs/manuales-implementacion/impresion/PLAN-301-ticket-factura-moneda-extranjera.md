@@ -73,7 +73,14 @@ captura (avisando) y cerrar con una impresión real en `frc-ticket`. Datos de pr
 «Finalizar con Factura» (F12 del pago) guarda e imprime la factura **antes** de que exista la venta y la vincula
 después (`vincularFacturaLegalAVenta`): al imprimir no hay cobro y el bloque Detalles no sale (igual en el ticket
 en Gs.). F11 / F8 / delivery sí lo muestran. Decisión de Franco: el desktop imprime al vincular —PR aparte en el
-desktop (`plan-301-factura-ligada-imprime-al-vincular.md`)—. Este PR del filial no cambia: va primero.
+desktop (`plan-301-factura-ligada-imprime-al-vincular.md`)—. Este PR va primero.
+
+Para eso el filial agrega al schema `reimprimirFacturaLegal(id, sucId, printerName): Boolean`
+(`factura-legal.graphqls`). El método Java ya existía y ataja sus errores devolviendo `false`, pero no estaba
+expuesto (`FieldUndefined`). Al exponerlo exige el acceso a la caja de la factura (o de su venta), como
+`ticketEscpos` y `reimprimirVenta`; el rechazo va fuera del `try` para que llegue como error. El desktop lo usa solo cuando no hay venta vinculada (venta sin respuesta,
+rechazada o vínculo fallido); la venta vinculada se imprime por `reimprimirVenta`, que ya está en producción.
+Probado por pantalla: facturas 0037426 a 0037433 de la base local, un solo papel con Detalles en cada caso.
 
 Las reimpresiones de la lista de facturas van al central (#758 del central), no a este código.
 
