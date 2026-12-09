@@ -235,7 +235,7 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
     }
 
     /** La caja de la factura o, si no la tiene (el alta del PDV no la copia), la de su venta. */
-    static PdvCaja cajaDe(FacturaLegal facturaLegal) {
+    public static PdvCaja cajaDe(FacturaLegal facturaLegal) {
         if (facturaLegal.getCaja() != null) return facturaLegal.getCaja();
         return facturaLegal.getVenta() != null ? facturaLegal.getVenta().getCaja() : null;
     }

@@ -13,6 +13,7 @@ import com.franco.dev.domain.personas.Cliente;
 import com.franco.dev.service.general.PaisService;
 import com.franco.dev.domain.personas.Persona;
 import com.franco.dev.domain.personas.Usuario;
+import com.franco.dev.graphql.impresion.TicketEscposGraphQL;
 import com.franco.dev.graphql.financiero.input.FacturaLegalInput;
 import com.franco.dev.graphql.financiero.input.FacturaLegalItemInput;
 import com.franco.dev.graphql.operaciones.input.CobroDetalleInput;
@@ -939,6 +940,9 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
 
     public Boolean reimprimirFacturaLegal(Long id, Long sucId, String printerName) {
         FacturaLegal facturaLegal = service.findById(id).orElse(null);
+        if (facturaLegal == null) return false;
+        // Fuera del try: el rechazo llega al cliente como error, no como «no salio» (mismo control que ticketEscpos).
+        pdvCajaService.exigirAccesoARegistroDeCaja(TicketEscposGraphQL.cajaDe(facturaLegal));
         List<FacturaLegalItem> facturaLegalItemList = facturaLegalItemService.findByFacturaLegalId(id);
         try {
             // Verificar si es moneda extranjera
