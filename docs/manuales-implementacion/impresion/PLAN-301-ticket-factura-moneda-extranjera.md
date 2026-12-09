@@ -68,6 +68,15 @@ captura (avisando) y cerrar con una impresión real en `frc-ticket`. Datos de pr
 | Gs. de 8 cifras (`12.345.678`) desborda la columna de 9 | B | Preexistente en el ticket en Gs. (mismas columnas). Queda anotado abajo; no se cambia el formato de esta columna en este fix |
 | El test de Detalles en Gs. tiene que fijarse con el código viejo | B | Hecho: salida capturada antes de tocar `main` |
 
+## Hallado en la prueba por pantalla (09/12)
+
+«Finalizar con Factura» (F12 del pago) guarda e imprime la factura **antes** de que exista la venta y la vincula
+después (`vincularFacturaLegalAVenta`): al imprimir no hay cobro y el bloque Detalles no sale (igual en el ticket
+en Gs.). F11 / F8 / delivery sí lo muestran. Decisión de Franco: el desktop imprime al vincular —PR aparte en el
+desktop (`plan-301-factura-ligada-imprime-al-vincular.md`)—. Este PR del filial no cambia: va primero.
+
+Las reimpresiones de la lista de facturas van al central (#758 del central), no a este código.
+
 ## Datos nuevos
 
 Ninguno.

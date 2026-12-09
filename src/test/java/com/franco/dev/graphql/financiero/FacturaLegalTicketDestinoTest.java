@@ -345,6 +345,23 @@ class FacturaLegalTicketDestinoTest {
         assertEquals("Us.    311,98     1,96    310,02", totales.get(3), "a 6.200 de la venta, no a 6.250 del dia");
     }
 
+    /** Moneda fuera de Rs./Us. y factura sin venta (API): su ISO, Gs., Rs. y Us. al dia, sin Detalles. */
+    @Test
+    void monedaDesconocidaSinVenta() throws Exception {
+        ventaEnDolaresPagadaEnReales();
+        ByteArrayOutputStream memoria = new ByteArrayOutputStream();
+        facturaLegalGraphQL.printTicket58mmFacturaMonedaExtranjera(null, factura, items, null, "EUR", 7000.0,
+                memoria);
+        byte[] bytes = memoria.toByteArray();
+        java.util.List<String> totales = com.franco.dev.utilitarios.print.TicketTexto.totales(bytes);
+        assertEquals("EUR.   276,33     1,74    274,59", totales.get(1));
+        assertEquals("Gs. 1.934.276   12.152 1.922.124", totales.get(2));
+        assertTrue(totales.get(3).startsWith("Rs."), totales.get(3));
+        String texto = com.franco.dev.utilitarios.print.TicketTexto.plano(bytes);
+        assertTrue(texto.contains("Us.    309,48     1,94    307,54"), "Us. a la del dia");
+        assertFalse(texto.contains("Detalles"), "sin venta no hay pagos");
+    }
+
     // ── #224: timbrado con is_electronico en null ───────────────────────────────────────────────────
 
     /** Antes tiraba NullPointerException al hacer unboxing: se trata como no electronico. */

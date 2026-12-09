@@ -1624,7 +1624,7 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                 }
             }
             escribirLineaTotales(escpos, monedaFactura != null ? monedaFactura.getAbreviatura() + ". "
-                            : (isoFactura != null ? isoFactura : monedaExtranjera.toUpperCase()),
+                            : (isoFactura != null ? isoFactura : monedaExtranjera.toUpperCase()) + ".",
                     formatearMonedaExtranjera(totalParcialExtranjera),
                     formatearMonedaExtranjera(Math.abs(descuentoExtranjera)),
                     formatearMonedaExtranjera(totalFinalExtranjera));
