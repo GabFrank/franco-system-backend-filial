@@ -1206,15 +1206,7 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             // escpos.writeLF(new Style().setBold(true), valorGs);
 
             // Nueva sección de totales por moneda
-            escpos.writeLF("------------Totales-------------");
-            // Header: 4 (moneda) + 9 (Parcial) + 9 (Desc.) + 10 (Final) = 32
-            escpos.write("   "); // 4 espacios para moneda
-            escpos.write("   Parcial"); // 7 chars
-            escpos.write("    "); // 2 espacios = 9 total
-            // La factura guarda el aumento como descuento negativo: aca va con su nombre y sin signo.
-            escpos.write(descuento < 0 ? " Aum." : "Desc."); // 5 chars
-            escpos.write("     "); // 4 espacios = 9 total
-            escpos.writeLF("Final"); // 5 chars
+            escribirCabeceraTotales(escpos, descuento);
             
             // Calcular total parcial sin descuento sumando los totales de los items
             // Los items en FacturaLegalItem tienen los precios originales sin descuento aplicado
@@ -1235,228 +1227,11 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                 // Como fallback, usamos esta lógica
                 totalParcialGs = totalFinal + descuento;
             }
-            Double totalParcialRs = totalParcialGs / cambioRs;
-            Double totalParcialDs = totalParcialGs / cambioDs;
-            
-            Double descuentoRs = Math.abs(descuento) / cambioRs;
-            Double descuentoDs = Math.abs(descuento) / cambioDs;
-            
-            Double totalFinalRs = totalFinal / cambioRs;
-            Double totalFinalDs = totalFinal / cambioDs;
-            
-            // Línea de Guaraníes
-            escpos.write(monedaGs != null ? monedaGs.getAbreviatura() + ". " : "Gs. ");
-            String parcialGsStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(totalParcialGs.intValue());
-            int espaciosParcialGs = 9 - parcialGsStr.length();
-            for (int i = 0; i < espaciosParcialGs; i++) {
-                escpos.write(" ");
-            }
-            escpos.write(parcialGsStr);
-            
-            String descGsStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(descuento < 0
-                    ? Math.round(Math.abs(descuento)) : descuento.intValue()); // el aumento en Rs/Us da Gs con decimales
-            int espaciosDescGs = 9 - descGsStr.length();
-            for (int i = 0; i < espaciosDescGs; i++) {
-                escpos.write(" ");
-            }
-            escpos.write(descGsStr);
-            
-            String finalGsStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(totalFinal.intValue());
-            int espaciosFinalGs = 10 - finalGsStr.length();
-            for (int i = 0; i < espaciosFinalGs; i++) {
-                escpos.write(" ");
-            }
-            escpos.writeLF(finalGsStr);
-            
-            // Línea de Reales
-            escpos.write(monedaRs != null ? monedaRs.getAbreviatura() + ". " : "Rs. ");
-            String parcialRsStr = String.format(Locale.GERMAN, "%.2f", totalParcialRs);
-            int espaciosParcialRs = 9 - parcialRsStr.length();
-            for (int i = 0; i < espaciosParcialRs; i++) {
-                escpos.write(" ");
-            }
-            escpos.write(parcialRsStr);
-            
-            String descRsStr = String.format(Locale.GERMAN, "%.2f", descuentoRs);
-            int espaciosDescRs = 9 - descRsStr.length();
-            for (int i = 0; i < espaciosDescRs; i++) {
-                escpos.write(" ");
-            }
-            escpos.write(descRsStr);
-            
-            String finalRsStr = String.format(Locale.GERMAN, "%.2f", totalFinalRs);
-            int espaciosFinalRs = 10 - finalRsStr.length();
-            for (int i = 0; i < espaciosFinalRs; i++) {
-                escpos.write(" ");
-            }
-            escpos.writeLF(finalRsStr);
-            
-            // Línea de Dólares
-            escpos.write(monedaDs != null ? monedaDs.getAbreviatura() + ". " : "Us. ");
-            String parcialDsStr = String.format(Locale.GERMAN, "%.2f", totalParcialDs);
-            int espaciosParcialDs = 9 - parcialDsStr.length();
-            for (int i = 0; i < espaciosParcialDs; i++) {
-                escpos.write(" ");
-            }
-            escpos.write(parcialDsStr);
-            
-            String descDsStr = String.format(Locale.GERMAN, "%.2f", descuentoDs);
-            int espaciosDescDs = 9 - descDsStr.length();
-            for (int i = 0; i < espaciosDescDs; i++) {
-                escpos.write(" ");
-            }
-            escpos.write(descDsStr);
-            
-            String finalDsStr = String.format(Locale.GERMAN, "%.2f", totalFinalDs);
-            int espaciosFinalDs = 10 - finalDsStr.length();
-            for (int i = 0; i < espaciosFinalDs; i++) {
-                escpos.write(" ");
-            }
-            escpos.writeLF(finalDsStr);
+            escribirLineaGs(escpos, monedaGs, totalParcialGs, descuento, totalFinal);
+            escribirLineaEn(escpos, monedaRs, "Rs. ", totalParcialGs, descuento, totalFinal, cambioRs);
+            escribirLineaEn(escpos, monedaDs, "Us. ", totalParcialGs, descuento, totalFinal, cambioDs);
 
-            // agregar cobro detalle por moneda
-            if (venta != null && venta.getCobro() != null) {
-                List<CobroDetalle> cobroDetalleList = cobroDetalleService.findByCobroId(venta.getCobro().getId());
-                
-                // Filtrar solo pagos y vueltos, ignorar descuentos y aumentos
-                List<CobroDetalle> pagosYVueltos = new ArrayList<>();
-                for (CobroDetalle cd : cobroDetalleList) {
-                    // Una linea de aumento marcada tambien como vuelto (deliverys 2022-2024) no es vuelto: el
-                    // aumento ya va en los totales y contarla aca lo mostraria dos veces.
-                    if ((cd.getPago() != null && cd.getPago()) || (cd.getVuelto() != null && cd.getVuelto() && !Boolean.TRUE.equals(cd.getAumento()))) {
-                        pagosYVueltos.add(cd);
-                    }
-                }
-                
-                if (!pagosYVueltos.isEmpty()) {
-                    // Agrupar por moneda
-                    Map<Long, List<CobroDetalle>> porMoneda = new LinkedHashMap<>();
-                    for (CobroDetalle cd : pagosYVueltos) {
-                        Long monedaId = cd.getMoneda().getId();
-                        if (!porMoneda.containsKey(monedaId)) {
-                            porMoneda.put(monedaId, new ArrayList<>());
-                        }
-                        porMoneda.get(monedaId).add(cd);
-                    }
-                    
-                    escpos.writeLF("------------Detalles------------");
-                    // Header con columnas Pago y Vuelto (total 32 caracteres)
-                    // Distribución: 4 (moneda) + 18 (pago) + 10 (vuelto) = 32
-                    escpos.write("    ");  // espacios para columna moneda (4 chars)
-                    escpos.write("          Pago");  // (4 chars)
-                    for (int i = 0; i < 8; i++) {  // espacios para completar columna pago (10 chars)
-                        escpos.write(" ");
-                    }
-                    escpos.writeLF("Vuelto");  // (6 chars + los que quedan = 14 chars totales para título vuelto)
-                    
-                    // Procesar cada moneda
-                    for (Map.Entry<Long, List<CobroDetalle>> entry : porMoneda.entrySet()) {
-                        List<CobroDetalle> detallesMoneda = entry.getValue();
-                        
-                        // Agrupar pagos por forma de pago para esta moneda, sumando los repetidos
-                        // (ej. dos pagos en efectivo van en una sola linea con el total cobrado)
-                        List<PagosTicketAgrupador.PagoAgrupado> pagosPorFormaPago =
-                                PagosTicketAgrupador.agrupar(detallesMoneda);
-                        Double vueltoTotal = 0.0;
-
-                        for (CobroDetalle cd : detallesMoneda) {
-                            if (cd.getVuelto() != null && cd.getVuelto() && !Boolean.TRUE.equals(cd.getAumento())) {
-                                vueltoTotal += cd.getValor();
-                            }
-                        }
-                        
-                        // Imprimir cada pago
-                        // Distribución de 32 caracteres: 4 (moneda) + 18 (pago) + 10 (vuelto)
-                        int lineasPago = 0;
-                        for (PagosTicketAgrupador.PagoAgrupado pago : pagosPorFormaPago) {
-                            String simboloMoneda = pago.getMoneda() != null ? pago.getMoneda().getAbreviatura() + "." : "N/A";
-                            
-                            // Obtener abreviatura de forma de pago
-                            String abrevFormaPago = pago.getFormaPago() != null ? pago.getFormaPago().getAbreviatura() : "N/A";
-                            
-                            // Formatear valor del pago
-                            String valorPagoStr;
-                            if (pago.getMoneda().getId() == 1) { // Guaraníes
-                                valorPagoStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(pago.getValor().intValue());
-                            } else { // Otras monedas (con decimales)
-                                valorPagoStr = String.format(Locale.GERMAN, "%.2f", pago.getValor());
-                            }
-                            valorPagoStr = valorPagoStr + " (" + abrevFormaPago + ")";
-                            
-                            // Columna 1: Moneda (4 caracteres)
-                            escpos.write(simboloMoneda);
-                            for (int i = simboloMoneda.length(); i < 4; i++) {
-                                escpos.write(" ");
-                            }
-                            
-                            // Columna 2: Pago (18 caracteres, alineado a derecha)
-                            int espaciosPago = 18 - valorPagoStr.length();
-                            for (int i = 0; i < espaciosPago; i++) {
-                                escpos.write(" ");
-                            }
-                            escpos.write(valorPagoStr);
-                            
-                            // Columna 3: Vuelto (10 caracteres, alineado a derecha)
-                            if (lineasPago == 0) {
-                                String valorVueltoStr;
-                                if (vueltoTotal != 0) {
-                                    // Usar valor absoluto del vuelto (puede venir negativo de la BD)
-                                    Double vueltoAbsoluto = Math.abs(vueltoTotal);
-                                    if (pago.getMoneda().getId() == 1) { // Guaraníes
-                                        valorVueltoStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(vueltoAbsoluto.intValue());
-                                    } else { // Otras monedas (con decimales)
-                                        valorVueltoStr = String.format(Locale.GERMAN, "%.2f", vueltoAbsoluto);
-                                    }
-                                } else {
-                                    valorVueltoStr = "0";
-                                }
-                                int espaciosVuelto = 10 - valorVueltoStr.length();
-                                for (int i = 0; i < espaciosVuelto; i++) {
-                                    escpos.write(" ");
-                                }
-                                escpos.writeLF(valorVueltoStr);
-                            } else {
-                                // Para líneas subsiguientes, dejar vacío
-                                escpos.writeLF("");
-                            }
-                            
-                            lineasPago++;
-                        }
-                        
-                        // Si solo hay vuelto sin pago (caso raro pero por si acaso)
-                        if (pagosPorFormaPago.isEmpty() && vueltoTotal != 0) {
-                            CobroDetalle primerDetalle = detallesMoneda.get(0);
-                            String simboloMoneda = primerDetalle.getMoneda() != null ? primerDetalle.getMoneda().getAbreviatura() + "." : "N/A";
-                            
-                            // Columna 1: Moneda (4 caracteres)
-                            escpos.write(simboloMoneda);
-                            for (int i = simboloMoneda.length(); i < 4; i++) {
-                                escpos.write(" ");
-                            }
-                            
-                            // Columna 2: Pago vacía (18 caracteres)
-                            for (int i = 0; i < 18; i++) {
-                                escpos.write(" ");
-                            }
-                            
-                            // Columna 3: Vuelto (10 caracteres, alineado a derecha)
-                            // Usar valor absoluto del vuelto (puede venir negativo de la BD)
-                            Double vueltoAbsoluto = Math.abs(vueltoTotal);
-                            String valorVueltoStr;
-                            if (primerDetalle.getMoneda().getId() == 1) {
-                                valorVueltoStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(vueltoAbsoluto.intValue());
-                            } else {
-                                valorVueltoStr = String.format(Locale.GERMAN, "%.2f", vueltoAbsoluto);
-                            }
-                            int espaciosVuelto = 10 - valorVueltoStr.length();
-                            for (int i = 0; i < espaciosVuelto; i++) {
-                                escpos.write(" ");
-                            }
-                            escpos.writeLF(valorVueltoStr);
-                        }
-                    }
-                }
-            }
+            escribirDetallesDePago(escpos, venta);
 
             escpos.writeLF("--------Liquidacion IVA---------");
             escpos.write("Gravadas 10%:");
@@ -1834,38 +1609,37 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                 }
             }
 
-            // Sección de totales en moneda extranjera
-            escpos.writeLF("------------Totales-------------");
-            escpos.write("   "); // 4 espacios para moneda
-            escpos.write("   Parcial"); // 7 chars
-            escpos.write("    "); // 2 espacios = 9 total
-            // La factura guarda el aumento como descuento negativo: aca va con su nombre y sin signo.
-            escpos.write(descuento < 0 ? " Aum." : "Desc."); // 5 chars
-            escpos.write("     "); // 4 espacios = 9 total
-            escpos.writeLF("Final"); // 5 chars
-            
-            // Línea de moneda extranjera
-            escpos.write(monedaExtranjera.toUpperCase() + ". ");
-            String parcialExtStr = formatearMonedaExtranjera(totalParcialExtranjera);
-            int espaciosParcialExt = 9 - parcialExtStr.length();
-            for (int i = 0; i < espaciosParcialExt; i++) {
-                escpos.write(" ");
+            // Totales: la moneda de la factura a su cotizacion, despues Gs. y las otras como en el ticket en Gs.
+            escribirCabeceraTotales(escpos, descuento);
+            String isoFactura = CodigoIsoMoneda.deDenominacion(monedaExtranjera);
+            Moneda monedaFactura = null;
+            List<Moneda> otras = new ArrayList<>();
+            for (long id = 2; id <= 3; id++) {
+                Moneda m = monedaService.findById(id).orElse(null);
+                if (m == null) continue;
+                if (monedaFactura == null && isoFactura != null && isoFactura.equals(CodigoIsoMoneda.de(m))) {
+                    monedaFactura = m;
+                } else {
+                    otras.add(m);
+                }
             }
-            escpos.write(parcialExtStr);
-            
-            String descExtStr = formatearMonedaExtranjera(Math.abs(descuentoExtranjera));
-            int espaciosDescExt = 9 - descExtStr.length();
-            for (int i = 0; i < espaciosDescExt; i++) {
-                escpos.write(" ");
+            escribirLineaTotales(escpos, monedaFactura != null ? monedaFactura.getAbreviatura() + ". "
+                            : (isoFactura != null ? isoFactura : monedaExtranjera.toUpperCase()),
+                    formatearMonedaExtranjera(totalParcialExtranjera),
+                    formatearMonedaExtranjera(Math.abs(descuentoExtranjera)),
+                    formatearMonedaExtranjera(totalFinalExtranjera));
+            escribirLineaGs(escpos, monedaService.findById(1L).orElse(null), totalParcialGs, descuento, totalFinal);
+            for (Moneda m : otras) {
+                // La moneda en que se cobro, a la cotizacion de la venta: asi cuadra con el pago de Detalles.
+                boolean esLaDeLaVenta = venta != null && venta.getMoneda() != null
+                        && Objects.equals(venta.getMoneda().getId(), m.getId())
+                        && venta.getCotizacion() != null && venta.getCotizacion().signum() > 0;
+                Double cambio = esLaDeLaVenta ? venta.getCotizacion().doubleValue()
+                        : cambioService.findLastValorEnGsByMonedaIdOrDefault(m.getId(), 1.0);
+                escribirLineaEn(escpos, m, null, totalParcialGs, descuento, totalFinal, cambio);
             }
-            escpos.write(descExtStr);
-            
-            String finalExtStr = formatearMonedaExtranjera(totalFinalExtranjera);
-            int espaciosFinalExt = 10 - finalExtStr.length();
-            for (int i = 0; i < espaciosFinalExt; i++) {
-                escpos.write(" ");
-            }
-            escpos.writeLF(finalExtStr);
+
+            escribirDetallesDePago(escpos, venta);
 
             // Sección de liquidación IVA en moneda extranjera
             escpos.writeLF("--------Liquidacion IVA---------");
@@ -1950,6 +1724,190 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             escpos.feed(5);
             // Cierra la salida de este request (no el campo, que puede ser de otro). Con esperarEnvio avisa si no salio.
             escpos.close();
+        }
+    }
+
+    /** Titulos de la tabla de totales; la columna del medio es Desc. o Aum. segun el signo del ajuste. */
+    private void escribirCabeceraTotales(EscPos escpos, Double descuento) throws IOException {
+        escpos.writeLF("------------Totales-------------");
+        // Header: 4 (moneda) + 9 (Parcial) + 9 (Desc.) + 10 (Final) = 32
+        escpos.write("   "); // 4 espacios para moneda
+        escpos.write("   Parcial"); // 7 chars
+        escpos.write("    "); // 2 espacios = 9 total
+        // La factura guarda el aumento como descuento negativo: aca va con su nombre y sin signo.
+        escpos.write(descuento < 0 ? " Aum." : "Desc."); // 5 chars
+        escpos.write("     "); // 4 espacios = 9 total
+        escpos.writeLF("Final"); // 5 chars
+    }
+
+    /** Una fila de totales: 4 (moneda) + 9 (parcial) + 9 (desc./aum.) + 10 (final) = 32 columnas. */
+    private void escribirLineaTotales(EscPos escpos, String moneda, String parcial, String ajuste, String fin)
+            throws IOException {
+        escpos.writeLF(String.format("%-4.4s%9s%9s%10s", moneda, parcial, ajuste, fin));
+    }
+
+    /** La fila en Gs.: sin decimales; el aumento (descuento negativo) se redondea, en Rs/Us da Gs con decimales. */
+    private void escribirLineaGs(EscPos escpos, Moneda monedaGs, Double parcial, Double descuento, Double fin)
+            throws IOException {
+        NumberFormat gs = NumberFormat.getNumberInstance(Locale.GERMAN);
+        escribirLineaTotales(escpos, monedaGs != null ? monedaGs.getAbreviatura() + ". " : "Gs. ",
+                gs.format(parcial.intValue()),
+                gs.format(descuento < 0 ? Math.round(Math.abs(descuento)) : descuento.intValue()),
+                gs.format(fin.intValue()));
+    }
+
+    /** La fila de otra moneda: los montos en Gs. divididos por {@code cambio}, con 2 decimales. */
+    private void escribirLineaEn(EscPos escpos, Moneda moneda, String respaldo, Double parcialGs, Double descuento,
+            Double finGs, Double cambio) throws IOException {
+        escribirLineaTotales(escpos, moneda != null ? moneda.getAbreviatura() + ". " : respaldo,
+                String.format(Locale.GERMAN, "%.2f", parcialGs / cambio),
+                String.format(Locale.GERMAN, "%.2f", Math.abs(descuento) / cambio),
+                String.format(Locale.GERMAN, "%.2f", finGs / cambio));
+    }
+
+    /** Pagos y vueltos de la venta por moneda y forma de pago (sin descuentos ni aumentos). */
+    private void escribirDetallesDePago(EscPos escpos, Venta venta) throws IOException {
+        if (venta != null && venta.getCobro() != null) {
+            List<CobroDetalle> cobroDetalleList = cobroDetalleService.findByCobroId(venta.getCobro().getId());
+            
+            // Filtrar solo pagos y vueltos, ignorar descuentos y aumentos
+            List<CobroDetalle> pagosYVueltos = new ArrayList<>();
+            for (CobroDetalle cd : cobroDetalleList) {
+                // Una linea de aumento marcada tambien como vuelto (deliverys 2022-2024) no es vuelto: el
+                // aumento ya va en los totales y contarla aca lo mostraria dos veces.
+                if ((cd.getPago() != null && cd.getPago()) || (cd.getVuelto() != null && cd.getVuelto() && !Boolean.TRUE.equals(cd.getAumento()))) {
+                    pagosYVueltos.add(cd);
+                }
+            }
+            
+            if (!pagosYVueltos.isEmpty()) {
+                // Agrupar por moneda
+                Map<Long, List<CobroDetalle>> porMoneda = new LinkedHashMap<>();
+                for (CobroDetalle cd : pagosYVueltos) {
+                    Long monedaId = cd.getMoneda().getId();
+                    if (!porMoneda.containsKey(monedaId)) {
+                        porMoneda.put(monedaId, new ArrayList<>());
+                    }
+                    porMoneda.get(monedaId).add(cd);
+                }
+                
+                escpos.writeLF("------------Detalles------------");
+                // Header con columnas Pago y Vuelto (total 32 caracteres)
+                // Distribución: 4 (moneda) + 18 (pago) + 10 (vuelto) = 32
+                escpos.write("    ");  // espacios para columna moneda (4 chars)
+                escpos.write("          Pago");  // (4 chars)
+                for (int i = 0; i < 8; i++) {  // espacios para completar columna pago (10 chars)
+                    escpos.write(" ");
+                }
+                escpos.writeLF("Vuelto");  // (6 chars + los que quedan = 14 chars totales para título vuelto)
+                
+                // Procesar cada moneda
+                for (Map.Entry<Long, List<CobroDetalle>> entry : porMoneda.entrySet()) {
+                    List<CobroDetalle> detallesMoneda = entry.getValue();
+                    
+                    // Agrupar pagos por forma de pago para esta moneda, sumando los repetidos
+                    // (ej. dos pagos en efectivo van en una sola linea con el total cobrado)
+                    List<PagosTicketAgrupador.PagoAgrupado> pagosPorFormaPago =
+                            PagosTicketAgrupador.agrupar(detallesMoneda);
+                    Double vueltoTotal = 0.0;
+
+                    for (CobroDetalle cd : detallesMoneda) {
+                        if (cd.getVuelto() != null && cd.getVuelto() && !Boolean.TRUE.equals(cd.getAumento())) {
+                            vueltoTotal += cd.getValor();
+                        }
+                    }
+                    
+                    // Imprimir cada pago
+                    // Distribución de 32 caracteres: 4 (moneda) + 18 (pago) + 10 (vuelto)
+                    int lineasPago = 0;
+                    for (PagosTicketAgrupador.PagoAgrupado pago : pagosPorFormaPago) {
+                        String simboloMoneda = pago.getMoneda() != null ? pago.getMoneda().getAbreviatura() + "." : "N/A";
+                        
+                        // Obtener abreviatura de forma de pago
+                        String abrevFormaPago = pago.getFormaPago() != null ? pago.getFormaPago().getAbreviatura() : "N/A";
+                        
+                        // Formatear valor del pago
+                        String valorPagoStr;
+                        if (pago.getMoneda().getId() == 1) { // Guaraníes
+                            valorPagoStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(pago.getValor().intValue());
+                        } else { // Otras monedas (con decimales)
+                            valorPagoStr = String.format(Locale.GERMAN, "%.2f", pago.getValor());
+                        }
+                        valorPagoStr = valorPagoStr + " (" + abrevFormaPago + ")";
+                        
+                        // Columna 1: Moneda (4 caracteres)
+                        escpos.write(simboloMoneda);
+                        for (int i = simboloMoneda.length(); i < 4; i++) {
+                            escpos.write(" ");
+                        }
+                        
+                        // Columna 2: Pago (18 caracteres, alineado a derecha)
+                        int espaciosPago = 18 - valorPagoStr.length();
+                        for (int i = 0; i < espaciosPago; i++) {
+                            escpos.write(" ");
+                        }
+                        escpos.write(valorPagoStr);
+                        
+                        // Columna 3: Vuelto (10 caracteres, alineado a derecha)
+                        if (lineasPago == 0) {
+                            String valorVueltoStr;
+                            if (vueltoTotal != 0) {
+                                // Usar valor absoluto del vuelto (puede venir negativo de la BD)
+                                Double vueltoAbsoluto = Math.abs(vueltoTotal);
+                                if (pago.getMoneda().getId() == 1) { // Guaraníes
+                                    valorVueltoStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(vueltoAbsoluto.intValue());
+                                } else { // Otras monedas (con decimales)
+                                    valorVueltoStr = String.format(Locale.GERMAN, "%.2f", vueltoAbsoluto);
+                                }
+                            } else {
+                                valorVueltoStr = "0";
+                            }
+                            int espaciosVuelto = 10 - valorVueltoStr.length();
+                            for (int i = 0; i < espaciosVuelto; i++) {
+                                escpos.write(" ");
+                            }
+                            escpos.writeLF(valorVueltoStr);
+                        } else {
+                            // Para líneas subsiguientes, dejar vacío
+                            escpos.writeLF("");
+                        }
+                        
+                        lineasPago++;
+                    }
+                    
+                    // Si solo hay vuelto sin pago (caso raro pero por si acaso)
+                    if (pagosPorFormaPago.isEmpty() && vueltoTotal != 0) {
+                        CobroDetalle primerDetalle = detallesMoneda.get(0);
+                        String simboloMoneda = primerDetalle.getMoneda() != null ? primerDetalle.getMoneda().getAbreviatura() + "." : "N/A";
+                        
+                        // Columna 1: Moneda (4 caracteres)
+                        escpos.write(simboloMoneda);
+                        for (int i = simboloMoneda.length(); i < 4; i++) {
+                            escpos.write(" ");
+                        }
+                        
+                        // Columna 2: Pago vacía (18 caracteres)
+                        for (int i = 0; i < 18; i++) {
+                            escpos.write(" ");
+                        }
+                        
+                        // Columna 3: Vuelto (10 caracteres, alineado a derecha)
+                        // Usar valor absoluto del vuelto (puede venir negativo de la BD)
+                        Double vueltoAbsoluto = Math.abs(vueltoTotal);
+                        String valorVueltoStr;
+                        if (primerDetalle.getMoneda().getId() == 1) {
+                            valorVueltoStr = NumberFormat.getNumberInstance(Locale.GERMAN).format(vueltoAbsoluto.intValue());
+                        } else {
+                            valorVueltoStr = String.format(Locale.GERMAN, "%.2f", vueltoAbsoluto);
+                        }
+                        int espaciosVuelto = 10 - valorVueltoStr.length();
+                        for (int i = 0; i < espaciosVuelto; i++) {
+                            escpos.write(" ");
+                        }
+                        escpos.writeLF(valorVueltoStr);
+                    }
+                }
+            }
         }
     }
 

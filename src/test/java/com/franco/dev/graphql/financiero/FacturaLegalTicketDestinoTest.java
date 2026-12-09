@@ -228,6 +228,123 @@ class FacturaLegalTicketDestinoTest {
         assertFalse(totales.get(1).contains("-"), totales.get(1));
     }
 
+    // ── #301: moneda extranjera con las otras monedas y el detalle de pagos ──────────────────────────
+
+    private static Moneda moneda(long id, String denominacion) {
+        Moneda m = new Moneda();
+        m.setId(id);
+        m.setDenominacion(denominacion);
+        return m;
+    }
+
+    private static com.franco.dev.domain.operaciones.CobroDetalle detalle(Moneda moneda, String formaPago,
+            double valor, boolean vuelto) {
+        com.franco.dev.domain.financiero.FormaPago fp = new com.franco.dev.domain.financiero.FormaPago();
+        fp.setId("EFECTIVO".equals(formaPago) ? 1L : 2L);
+        fp.setDescripcion(formaPago);
+        com.franco.dev.domain.operaciones.CobroDetalle cd = new com.franco.dev.domain.operaciones.CobroDetalle();
+        cd.setMoneda(moneda);
+        cd.setFormaPago(fp);
+        cd.setValor(valor);
+        cd.setPago(!vuelto);
+        cd.setVuelto(vuelto);
+        return cd;
+    }
+
+    /** Venta 223799 de la issue: US$ 310,02 a 6.200, pagada R$ 340 en efectivo con vuelto en Gs. */
+    private com.franco.dev.domain.operaciones.Venta ventaEnDolaresPagadaEnReales() {
+        Moneda gs = moneda(1L, "GUARANI");
+        Moneda rs = moneda(2L, "REAL");
+        Moneda us = moneda(3L, "DOLAR");
+        when(monedaService.findById(1L)).thenReturn(Optional.of(gs));
+        when(monedaService.findById(2L)).thenReturn(Optional.of(rs));
+        when(monedaService.findById(3L)).thenReturn(Optional.of(us));
+        when(cambioService.findLastValorEnGsByMonedaIdOrDefault(eq(2L), anyDouble())).thenReturn(1150.0);
+        when(cambioService.findLastValorEnGsByMonedaIdOrDefault(eq(3L), anyDouble())).thenReturn(6250.0);
+        com.franco.dev.domain.operaciones.Cobro cobro = new com.franco.dev.domain.operaciones.Cobro();
+        cobro.setId(77L);
+        when(cobroDetalleService.findByCobroId(77L)).thenReturn(java.util.Arrays.asList(
+                detalle(rs, "EFECTIVO", 340.0, false), detalle(gs, "EFECTIVO", -1000.0, true)));
+        com.franco.dev.domain.operaciones.Venta venta = new com.franco.dev.domain.operaciones.Venta();
+        venta.setId(223799L);
+        venta.setCobro(cobro);
+        factura.setTotalFinal(1922124.0);
+        factura.setDescuento(12152.0);
+        items.get(0).setPrecioUnitario(967138.0);
+        items.get(0).setTotal(1934276.0);
+        return venta;
+    }
+
+    private static String seccion(byte[] bytes, String desde, String hasta) {
+        String texto = com.franco.dev.utilitarios.print.TicketTexto.plano(bytes);
+        int i = texto.indexOf(desde);
+        assertTrue(i >= 0, "falta " + desde);
+        return texto.substring(i, texto.indexOf(hasta, i));
+    }
+
+    /** Fijado con el codigo anterior a #301: el bloque Detalles del ticket en Gs. no cambia. */
+    @Test
+    void detallesDelTicketEnGsComoAntes() throws Exception {
+        com.franco.dev.domain.operaciones.Venta venta = ventaEnDolaresPagadaEnReales();
+        ByteArrayOutputStream memoria = new ByteArrayOutputStream();
+        facturaLegalGraphQL.printTicket58mmFactura(venta, factura, items, null, memoria);
+        assertEquals("------------Totales-------------\n"
+                + "      Parcial    Desc.     Final\n"
+                + "Gs. 1.934.276   12.152 1.922.124\n"
+                + "Rs.   1681,98    10,57   1671,41\n"
+                + "Us.    309,48     1,94    307,54\n"
+                + "------------Detalles------------\n"
+                + "              Pago        Vuelto\n"
+                + "Rs.         340,00 (E)         0\n"
+                + "Gs.                        1.000\n", seccion(memoria.toByteArray(), "------------Totales", "--------Liquidacion"));
+    }
+
+    @Test
+    void monedaExtranjeraMuestraLasOtrasMonedasYComoSePago() throws Exception {
+        com.franco.dev.domain.operaciones.Venta venta = ventaEnDolaresPagadaEnReales();
+        ByteArrayOutputStream memoria = new ByteArrayOutputStream();
+        facturaLegalGraphQL.printTicket58mmFacturaMonedaExtranjera(venta, factura, items, null, "USD", 6200.0,
+                memoria);
+
+        java.util.List<String> totales = com.franco.dev.utilitarios.print.TicketTexto.totales(memoria.toByteArray());
+        assertEquals("Us.    311,98     1,96    310,02", totales.get(1), "la de la factura, a la cotizacion de la venta");
+        assertEquals("Gs. 1.934.276   12.152 1.922.124", totales.get(2));
+        assertEquals("Rs.   1681,98    10,57   1671,41", totales.get(3), "la otra, a la del dia");
+        String detalles = seccion(memoria.toByteArray(), "------------Detalles", "--------Liquidacion");
+        assertTrue(detalles.contains("Rs.") && detalles.contains("340,00 (E)"), detalles);
+        assertTrue(detalles.contains("1.000"), "vuelto en Gs.: " + detalles);
+        for (String linea : seccion(memoria.toByteArray(), "------------Totales", "--------Liquidacion").split("\n")) {
+            assertTrue(linea.length() <= 32, "pasa de 32: [" + linea + "]");
+        }
+    }
+
+    /** El escritorio puede mandar la denominacion: "DOLAR" es la misma moneda que "USD". */
+    @Test
+    void monedaExtranjeraPorDenominacion() throws Exception {
+        com.franco.dev.domain.operaciones.Venta venta = ventaEnDolaresPagadaEnReales();
+        ByteArrayOutputStream memoria = new ByteArrayOutputStream();
+        facturaLegalGraphQL.printTicket58mmFacturaMonedaExtranjera(venta, factura, items, null, "DOLAR", 6200.0,
+                memoria);
+        java.util.List<String> totales = com.franco.dev.utilitarios.print.TicketTexto.totales(memoria.toByteArray());
+        assertEquals("Us.    311,98     1,96    310,02", totales.get(1));
+        assertEquals("Rs.   1681,98    10,57   1671,41", totales.get(3));
+    }
+
+    /** Factura en R$ de una venta cobrada en US$: la linea de US$ va a la cotizacion de la venta, no a la del dia. */
+    @Test
+    void laMonedaDeLaVentaVaASuCotizacion() throws Exception {
+        com.franco.dev.domain.operaciones.Venta venta = ventaEnDolaresPagadaEnReales();
+        venta.setMoneda(moneda(3L, "DOLAR"));
+        venta.setCotizacion(new java.math.BigDecimal("6200"));
+        ByteArrayOutputStream memoria = new ByteArrayOutputStream();
+        facturaLegalGraphQL.printTicket58mmFacturaMonedaExtranjera(venta, factura, items, null, "BRL", 1150.0,
+                memoria);
+        java.util.List<String> totales = com.franco.dev.utilitarios.print.TicketTexto.totales(memoria.toByteArray());
+        assertEquals("Rs.   1681,98    10,57   1671,41", totales.get(1));
+        assertEquals("Gs. 1.934.276   12.152 1.922.124", totales.get(2));
+        assertEquals("Us.    311,98     1,96    310,02", totales.get(3), "a 6.200 de la venta, no a 6.250 del dia");
+    }
+
     // ── #224: timbrado con is_electronico en null ───────────────────────────────────────────────────
 
     /** Antes tiraba NullPointerException al hacer unboxing: se trata como no electronico. */
