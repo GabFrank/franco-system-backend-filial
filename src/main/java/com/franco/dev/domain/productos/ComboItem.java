@@ -1,20 +1,19 @@
 package com.franco.dev.domain.productos;
 
-import com.franco.dev.domain.personas.Usuario;
+import com.franco.dev.config.Identifiable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import javax.persistence.*;
-import java.io.Serializable;
-import java.time.LocalDateTime;
 
+/** Espejo de productos.combo_item: lo escribe el central y llega por replicacion. */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
 @Entity
 @Table(name = "combo_item", schema = "productos")
-public class ComboItem implements Serializable {
+public class ComboItem implements Identifiable<Long> {
 
     private static final long serialVersionUID = 1L;
 
@@ -22,26 +21,12 @@ public class ComboItem implements Serializable {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "producto_id", nullable = true)
-    private Producto producto;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "combo_id", nullable = true)
+    @JoinColumn(name = "combo_id")
     private Combo combo;
 
-    private Float cantidad;
-
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "intercambiable_por_producto_id", nullable = true)
-    private Producto intercambiablePorProducto;
+    @JoinColumn(name = "presentacion_id")
+    private Presentacion presentacion;
 
-    @Column(name = "creado_en")
-    private LocalDateTime creadoEn;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "usuario_id", nullable = true)
-    private Usuario usuario;
+    private Double cantidad;
 }
-
-
-

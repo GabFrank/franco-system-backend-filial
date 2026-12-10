@@ -112,6 +112,8 @@ extend type Query {
     "Si este filial factura electronico (SIFEN habilitado): el escritorio muestra el pais del cliente solo en ese caso (#134)."
     facturaElectronicaHabilitada: Boolean
     imprimirFacturasPorCaja(id: Int, printerName: String, sucId: ID): Boolean
+    "Imprime la factura en la impresora indicada (el PDV, al vincular la de «Finalizar con factura», #301). false si no salio."
+    reimprimirFacturaLegal(id: ID!, sucId: ID, printerName: String): Boolean
 }
 
 extend type Mutation {

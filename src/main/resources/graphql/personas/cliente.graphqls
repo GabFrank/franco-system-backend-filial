@@ -16,6 +16,19 @@ type Cliente {
     tipoContribuyente: Int
     activo: Boolean
     descuentoTopePorcentaje: Float
+    "Tope que no es el global: el propio del cliente o el de su grupo de convenio principal (#735). Null = rige el global."
+    descuentoTopeEfectivo: Float
+    "Grupo de convenio principal activo (#735)."
+    grupoPrincipal: GrupoConvenio
+}
+
+"Grupo de convenio (#735). Llega del central por replicacion; la filial solo lo lee."
+type GrupoConvenio {
+    id: ID
+    nombre: String
+    descuentoTopePorcentaje: Float
+    limiteCredito: Float
+    activo: Boolean
 }
 
 input ClienteInput {

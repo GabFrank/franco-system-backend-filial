@@ -30,6 +30,10 @@ public class VentaItemInput {
     private Double precioCotizacion;
     /** Precio unitario en la moneda de la venta (V111.5); precio va siempre en la de la empresa. */
     private Double precioEnMoneda;
+    /** Combo con el que el PDV cargo el item (V125.1); null = suelto. */
+    private Long comboId;
+    /** Cuantos combos de comboId tiene la venta; solo con comboId. */
+    private Integer comboCantidad;
     /** Lotes elegidos a mano por el cajero. Null o vacío = FEFO puro. */
     private List<VentaItemLoteInput> lotes;
 }

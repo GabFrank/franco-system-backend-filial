@@ -25,6 +25,23 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     @Autowired
     private ContactoService contactoService;
 
+    @Autowired
+    private com.franco.dev.service.financiero.TopeDescuentoFacturaValidator topeDescuentoValidator;
+
+    @Autowired
+    private com.franco.dev.service.personas.GrupoConvenioFuente grupoConvenioFuente;
+
+    /** Tope de descuento que no es el global: el propio o el del grupo de convenio principal (#735). */
+    public Double descuentoTopeEfectivo(Cliente e) {
+        java.math.BigDecimal pct = topeDescuentoValidator.topePropio(e.getId());
+        return pct != null ? pct.doubleValue() : null;
+    }
+
+    /** Grupo de convenio principal activo del cliente, o null (#735). */
+    public com.franco.dev.domain.personas.GrupoConvenio grupoPrincipal(Cliente e) {
+        return grupoConvenioFuente.principalActivo(e.getId()).orElse(null);
+    }
+
     public List<Contacto> contactos(Cliente e) {
         return contactoService.findByPersonaId(e.getPersona().getId());
     }
