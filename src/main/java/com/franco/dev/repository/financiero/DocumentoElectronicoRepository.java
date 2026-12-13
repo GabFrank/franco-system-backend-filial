@@ -26,4 +26,6 @@ public interface DocumentoElectronicoRepository extends JpaRepository<DocumentoE
     List<DocumentoElectronico> findBySucursalIdAndActivoTrue(Long sucursalId);
     
     List<DocumentoElectronico> findByMensajeRespuestaSifen(String mensajeRespuestaSifen);
+
+    List<DocumentoElectronico> findTop50ByEstadoAndCodigoRespuestaSifenInOrderByIdAsc(EstadoDE estado, java.util.Collection<String> codigos);
 }
