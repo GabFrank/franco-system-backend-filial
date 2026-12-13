@@ -133,3 +133,13 @@ N/A: no hay columnas, tablas, claves ni enums nuevos. La tabla de datos nuevos q
   52,6 Gs en las 1251 rechazadas). El DE y el libro de IVA declaran ese descuento de más.
 - Que SIFEN acepte un pago mayor al total sin redondeo a 50 de por medio: las 74 aprobadas son todas
   de redondeo. La prueba real lo cubre con una factura donde `p` redondea.
+
+## Prueba real (13/12, SIFEN PROD)
+
+Factura 021-001-0038165 de la 24 (timbrado detalle 108, número reservado en producción), emitida
+desde el filial local con esta rama y jsifenlib frc.16: 8 × 5.000, 1 × 123.457 y 1 × 3.000, con
+1.500 de descuento global. `dPorcDescTotal` 0,91 y cada `dDescGloItem` igual a `precio × 0,91 / 100`
+(45,5 / 1123,4587 / 27,3). Descuento declarado 1.514,76 (14,76 Gs más que el ticket), `dTotGralOpe`
+164.900 y `dMonTiPag` 164.957. Lote 1078608212850243546: **Aprobado 0260**. Cancelada en SIFEN
+(evento 90213042, 0600) y copiada cancelada a la 24 de producción (factura 53859, DE 53694); llegó
+al central por réplica.
