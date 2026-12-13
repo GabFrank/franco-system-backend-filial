@@ -49,7 +49,7 @@ contra `precio × p / 100` es 0.
 En moneda extranjera `p` es el mismo, porque es una proporción, y se aplica al precio ya convertido:
 desaparece la conversión del descuento por tipo de cambio.
 
-Si `p` redondea a 0,00 (descuento menor al 0,005 % del total), no se manda descuento global.
+Hacia arriba, un descuento positivo nunca da `p` = 0: el mínimo es 0,01 %. Sin descuento no se manda `dDescGloItem`.
 
 ## Auditoría del plan (paso 5)
 
@@ -86,7 +86,7 @@ Si `p` redondea a 0,00 (descuento menor al 0,005 % del total), no se manda descu
   negativo (0160). Como corre en el ensayo de `validarGeneracionDE`, corta antes de guardar.
 - `SifenDescuentoGlobalTest`: se reescribe para el nuevo cálculo. Casos: sin descuento, total bruto
   cero, lista vacía, la factura de BUDWEISER (cantidad 8 + cantidad 1, descuento 161 sobre 54.000),
-  cantidad 1 con varios ítems, moneda extranjera, pesable (cantidad 0,750) y `p` que redondea a 0.
+  cantidad 1 con varios ítems, moneda extranjera, pesable (cantidad 0,750) e ítems caros.
   Cada caso arma el XML con la librería frc.16 (`TgTotSub.setupSOAPElements`) y verifica que
   `dPorcDescTotal` sea exactamente `p`, que `|dDescGloItem − dPUniProSer × dPorcDescTotal / 100|`
   sea menor a 0,0001 en todos los ítems y que el descuento declarado no sea menor al del ticket. Se
