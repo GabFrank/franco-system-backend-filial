@@ -346,6 +346,7 @@ public class SifenSchedulerService {
     }
 
     private static final List<String> CODIGOS_DUPLICADO = Arrays.asList("1001", "1002");
+    private static final int MAX_DUPLICADOS_POR_VUELTA = 50;
 
     /**
      * Un DE que vuelve a salir en un lote (reintento de un envio que SIFEN si habia recibido) rebota con 1001/1002 y
@@ -354,11 +355,13 @@ public class SifenSchedulerService {
      * consultar en cada vuelta. Va fuera de la transaccion de los lotes; un error corta hasta la vuelta siguiente.
      */
     void revisarDuplicados() {
-        for (com.franco.dev.domain.financiero.DocumentoElectronico de
-                : documentoElectronicoService.findRechazadosConCodigo(CODIGOS_DUPLICADO)) {
-            if (!esPropioDeEstaFilial(de) || de.getCdc() == null) {
-                continue;
-            }
+        // El tope va despues de filtrar: los ajenos nunca salen del filtro y taparian a los propios.
+        List<com.franco.dev.domain.financiero.DocumentoElectronico> propios =
+                documentoElectronicoService.findRechazadosConCodigo(CODIGOS_DUPLICADO).stream()
+                        .filter(de -> esPropioDeEstaFilial(de) && de.getCdc() != null)
+                        .limit(MAX_DUPLICADOS_POR_VUELTA)
+                        .collect(Collectors.toList());
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de : propios) {
             com.roshka.sifen.core.beans.response.RespuestaConsultaDE respuesta;
             try {
                 respuesta = sifenService.consultarDE(de.getCdc());

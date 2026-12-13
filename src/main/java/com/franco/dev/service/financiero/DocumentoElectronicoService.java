@@ -61,9 +61,9 @@ public class DocumentoElectronicoService {
         return repository.findByLoteDe(loteDe);
     }
 
-    /** Los RECHAZADO con alguno de esos codigos, los mas viejos primero, hasta 50. */
+    /** Los RECHAZADO con alguno de esos codigos, los mas viejos primero. */
     public List<DocumentoElectronico> findRechazadosConCodigo(java.util.Collection<String> codigos) {
-        return repository.findTop50ByEstadoAndCodigoRespuestaSifenInOrderByIdAsc(EstadoDE.RECHAZADO, codigos);
+        return repository.findByEstadoAndCodigoRespuestaSifenInOrderByIdAsc(EstadoDE.RECHAZADO, codigos);
     }
 
     public List<DocumentoElectronico> findByMensajeRespuestaSifen(String mensajeRespuestaSifen) {

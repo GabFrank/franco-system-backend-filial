@@ -86,6 +86,27 @@ class SifenSchedulerServiceDuplicadosTest {
         verify(documentos, never()).save(any());
     }
 
+    /** 60 ajenos más viejos delante no tapan al propio, y por vuelta se consultan como mucho 50. */
+    @Test
+    void losAjenosNoTapanALosPropiosYElTopeEsDe50() {
+        java.util.List<DocumentoElectronico> lista = new java.util.ArrayList<>();
+        for (long i = 1; i <= 60; i++) {
+            lista.add(duplicado(i, 7L, true));
+        }
+        for (long i = 100; i < 160; i++) {
+            lista.add(duplicado(i, SUCURSAL_PROPIA, true));
+        }
+        when(documentos.findRechazadosConCodigo(any())).thenReturn(lista);
+        RespuestaConsultaDE encontrado = respuesta("0422", "CDC encontrado");
+        when(sifenService.consultarDE(anyString())).thenReturn(encontrado);
+
+        scheduler.revisarDuplicados();
+
+        verify(sifenService).consultarDE("CDC100");
+        verify(sifenService, never()).consultarDE("CDC1");
+        verify(sifenService, times(50)).consultarDE(anyString());
+    }
+
     @Test
     void sinDuplicadosNoConsulta() {
         when(documentos.findRechazadosConCodigo(any())).thenReturn(Collections.emptyList());

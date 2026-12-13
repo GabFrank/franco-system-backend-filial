@@ -86,3 +86,19 @@ directo y el resto del ciclo queda apagado.
 - La causa de cada reenvío: queda cubierta por el resultado, no corregida en el origen.
 - Que ningún 1001/1002 corresponda a otro documento distinto con el mismo número: el CDC incluye el número y la
   fecha, y SIFEN devuelve el DE completo; si el contenido no coincide, `consultarDE` igual lo daría por aprobado.
+
+## Auditoría del diff (paso 8)
+
+- **Tope antes del filtro (media).** `findTop50` cortaba antes de descartar los ajenos (otra sucursal, sin factura):
+  50 ajenos viejos tapaban a los propios para siempre. Ahora la consulta trae todos y el tope de 50 va después del
+  filtro. Test `losAjenosNoTapanALosPropiosYElTopeEsDe50`.
+- **Sin cambios (bajas):** un CDC que falle siempre queda primero y corta cada vuelta (no se vio en SIFEN: 0420/0421
+  no lanzan); si falla el `save` dentro de `consultarDE` el DE queda `RECHAZADO` con «Consulta por CDC: CDC
+  encontrado», visible para revisar a mano.
+
+## Prueba de runtime (13/12)
+
+Filial local con SIFEN PROD, sin lotes pendientes (estacionados y restaurados después; 0 lotes enviados):
+21 `RECHAZADO` 1002 viejos de la base local → `RECHAZADO` 0420 «Consulta por CDC: …» (SIFEN no los tiene); un
+`APROBADO` marcado a mano como 1001 → `APROBADO` 0260; la factura de prueba del 13/12 (cancelada en SIFEN) marcada
+como 1001 → `CANCELADO`.
