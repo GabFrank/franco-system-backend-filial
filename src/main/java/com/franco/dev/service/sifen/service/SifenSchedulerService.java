@@ -116,6 +116,9 @@ public class SifenSchedulerService {
             
             // PASO 3: Consultar lotes en proceso
             consultarLotesPendientes();
+
+            // PASO 4: duplicados 1001/1002 que SIFEN puede tener aprobados (#309)
+            revisarDuplicados();
             
         } catch (InterruptedException e) {
             log.error("❌ Procesamiento interrumpido", e);
@@ -340,6 +343,42 @@ public class SifenSchedulerService {
 
     private boolean todosPropiosDeEstaFilial(List<com.franco.dev.domain.financiero.DocumentoElectronico> documentos) {
         return !documentos.isEmpty() && documentos.stream().allMatch(this::esPropioDeEstaFilial);
+    }
+
+    private static final List<String> CODIGOS_DUPLICADO = Arrays.asList("1001", "1002");
+    private static final int MAX_DUPLICADOS_POR_VUELTA = 50;
+
+    /**
+     * Un DE que vuelve a salir en un lote (reintento de un envio que SIFEN si habia recibido) rebota con 1001/1002 y
+     * queda RECHAZADO aunque SIFEN lo tenga aprobado (#309). Se consulta por CDC: con 0422 y protocolo queda APROBADO
+     * (o CANCELADO). Si sigue RECHAZADO con el codigo de duplicado, lleva el de la consulta, para que no se lo vuelva a
+     * consultar en cada vuelta. Va fuera de la transaccion de los lotes; un error corta hasta la vuelta siguiente.
+     */
+    void revisarDuplicados() {
+        // El tope va despues de filtrar: los ajenos nunca salen del filtro y taparian a los propios.
+        List<com.franco.dev.domain.financiero.DocumentoElectronico> propios =
+                documentoElectronicoService.findRechazadosConCodigo(CODIGOS_DUPLICADO).stream()
+                        .filter(de -> esPropioDeEstaFilial(de) && de.getCdc() != null)
+                        .limit(MAX_DUPLICADOS_POR_VUELTA)
+                        .collect(Collectors.toList());
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de : propios) {
+            com.roshka.sifen.core.beans.response.RespuestaConsultaDE respuesta;
+            try {
+                respuesta = sifenService.consultarDE(de.getCdc());
+            } catch (RuntimeException e) {
+                log.warn("⚠️ Revisión de duplicados cortada en el DE {}: {}", de.getId(), e.getMessage());
+                return;
+            }
+            com.franco.dev.domain.financiero.DocumentoElectronico actual =
+                    documentoElectronicoService.findById(de.getId()).orElse(null);
+            if (actual != null && actual.getEstado() == EstadoDE.RECHAZADO
+                    && CODIGOS_DUPLICADO.contains(actual.getCodigoRespuestaSifen())) {
+                actual.setCodigoRespuestaSifen(respuesta.getdCodRes());
+                actual.setMensajeRespuestaSifen("Consulta por CDC: " + respuesta.getdMsgRes());
+                documentoElectronicoService.save(actual);
+            }
+            log.info("🔁 DE {} duplicado revisado en SIFEN: {}", de.getId(), respuesta.getdCodRes());
+        }
     }
 
     /**

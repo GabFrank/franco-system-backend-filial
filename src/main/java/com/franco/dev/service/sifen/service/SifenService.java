@@ -722,6 +722,13 @@ public class SifenService {
             // por consulta individual quedaban sin código de respuesta en BD.
             boolean cambios = false;
 
+            if (nuevoEstado == EstadoDE.APROBADO) {
+                // La consulta por CDC no trae el gResProc del DE: el que haya es de un evento (0600). Sin
+                // esto quedaba APROBADO con el codigo del evento, o con el 1001 de un reenvio (#309).
+                codigoRespuesta = "0260";
+                mensajeRespuesta = "Aprobado";
+            }
+
             if (nuevoEstado != null) {
                 de.setEstado(nuevoEstado);
                 de.setFechaRecepcionSifen(LocalDateTime.now());
