@@ -90,10 +90,20 @@ class SifenDescuentoGlobalTest {
         assertNull(de.getgDtipDE().getgCamItemList().get(0).getgValorItem().getgValorRestaItem().getdDescGloItem());
     }
 
+    /** Descuento del 100 % con un pesable: el bruto del DE (cantidad a 3 decimales) queda apenas por debajo. */
+    @Test
+    void descuentoDeTodoElTotalConRedondeoSeTopeaEnCien() {
+        // 0,7504 kg sale como 0,750: bruto 2499,75 contra un descuento de 2500 (100,01 %)
+        DocumentoElectronico de = armar(factura(2500.0), item("QUESO", 0.7504f, 3333.0));
+
+        TgCamItem it = de.getgDtipDE().getgCamItemList().get(0);
+        assertEquals(0, it.getgValorItem().getdPUniProSer().compareTo(it.getgValorItem().getgValorRestaItem().getdDescGloItem()));
+    }
+
     /** La API REST no topea el descuento: con dTotOpeItem negativo SIFEN rechaza con 0160. */
     @Test
     void descuentoMayorAlTotalNoArmaElDE() {
-        assertThrows(IllegalArgumentException.class, () -> armar(factura(10001.0), item("A", 2f, 5000.0)));
+        assertThrows(IllegalArgumentException.class, () -> armar(factura(10100.0), item("A", 2f, 5000.0)));
     }
 
     private static TgTotSub sifenRecalcula(FacturaLegal factura, FacturaLegalItem... items) throws Exception {

@@ -1486,11 +1486,13 @@ public class SifenService {
         }
         BigDecimal p = descuento.multiply(BigDecimal.valueOf(100)).divide(bruto, 2, RoundingMode.UP);
         // Un dTotOpeItem negativo SIFEN lo rechaza con 0160: mejor fallar al armar el DE (la API REST no
-        // topea el descuento contra el total).
-        if (p.compareTo(BigDecimal.valueOf(100)) > 0) {
+        // topea el descuento contra el total). Hasta 100,05 es redondeo de cantidades o de la conversion
+        // de moneda sobre un descuento del 100 %, y se topea.
+        if (p.compareTo(new BigDecimal("100.05")) > 0) {
             throw new IllegalArgumentException(String.format(
                     "El descuento global (%s) supera el total bruto de la factura (%s)", descuento, bruto));
         }
+        p = p.min(BigDecimal.valueOf(100));
         if (p.signum() > 0) {
             for (TgCamItem item : items) {
                 item.getgValorItem().getgValorRestaItem().setdDescGloItem(item.getgValorItem().getdPUniProSer()
