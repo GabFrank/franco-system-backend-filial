@@ -1955,7 +1955,11 @@ public class SifenService {
         }
         gPaConEIni.setdMonTiPag(montoPago);
         gPaConEIniList.add(gPaConEIni);
-        gCamCond.setgPaConEIniList(gPaConEIniList);
+        // A credito el pago contado solo va para una entrega inicial, que el filial no registra: con el total
+        // como efectivo SIFEN rechaza con 1552 (#311). Sin la lista, jsifenlib no escribe el grupo.
+        if (!esCredito) {
+            gCamCond.setgPaConEIniList(gPaConEIniList);
+        }
         
         if (esCredito) {
             TgPagCred gPagCred = new TgPagCred();
