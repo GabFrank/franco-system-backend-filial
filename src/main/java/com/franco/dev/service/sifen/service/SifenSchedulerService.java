@@ -108,6 +108,9 @@ public class SifenSchedulerService {
             // PASO 0: Procesar lotes atrasados en PENDIENTE_ENVIO, ERROR_ENVIO o ERROR_RED (MEJORA: recuperación de lotes huérfanos)
             procesarLotesAtrasados();
             
+            // PASO 0.5: los 0100 de SIFEN dentro de las 72 h vuelven a PENDIENTE (#310)
+            reintentarErroresTransitorios();
+
             // PASO 1: Crear y enviar lotes con DEs pendientes
             crearYEnviarLotes();
             
@@ -343,6 +346,34 @@ public class SifenSchedulerService {
 
     private boolean todosPropiosDeEstaFilial(List<com.franco.dev.domain.financiero.DocumentoElectronico> documentos) {
         return !documentos.isEmpty() && documentos.stream().allMatch(this::esPropioDeEstaFilial);
+    }
+
+    /** 0100 «Error inesperado»: falla de SIFEN; consultado por CDC, el DE no existe (#310). */
+    private static final List<String> CODIGOS_TRANSITORIOS = Arrays.asList("0100");
+    /** Pasadas las 72 h de firmado, la DNIT lo toma como extemporáneo (posible sanción): 2 h de margen. */
+    static final long HORAS_MAX_REINTENTO = 70;
+    static final long MINUTOS_ENTRE_REINTENTOS = 30;
+
+    /**
+     * Los DE propios rechazados con un error transitorio de SIFEN, dentro de la ventana, vuelven a PENDIENTE sin lote:
+     * el paso siguiente los manda en un lote nuevo. Si SIFEN si lo tenia, rebota 1001 y lo corrige revisarDuplicados.
+     */
+    void reintentarErroresTransitorios() {
+        LocalDateTime ahora = LocalDateTime.now();
+        // El DE nace al guardar la factura y su dFecFirma es factura.creadoEn: creadoEn del DE es la firma + ms.
+        LocalDateTime creadoDesde = ahora.minusHours(HORAS_MAX_REINTENTO);
+        LocalDateTime respuestaHasta = ahora.minusMinutes(MINUTOS_ENTRE_REINTENTOS);
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de
+                : documentoElectronicoService.findRechazadosConCodigo(CODIGOS_TRANSITORIOS)) {
+            if (!esPropioDeEstaFilial(de) || de.getCreadoEn() == null || de.getCreadoEn().isBefore(creadoDesde)
+                    || (de.getFechaRecepcionSifen() != null && de.getFechaRecepcionSifen().isAfter(respuestaHasta))) {
+                continue;
+            }
+            de.setEstado(EstadoDE.PENDIENTE);
+            de.setLoteDe(null);
+            documentoElectronicoService.save(de);
+            log.info("🔁 DE {} vuelve a PENDIENTE tras {} de SIFEN", de.getId(), de.getCodigoRespuestaSifen());
+        }
     }
 
     private static final List<String> CODIGOS_DUPLICADO = Arrays.asList("1001", "1002");
