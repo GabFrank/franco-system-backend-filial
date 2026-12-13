@@ -28,4 +28,7 @@ public interface DocumentoElectronicoRepository extends JpaRepository<DocumentoE
     List<DocumentoElectronico> findByMensajeRespuestaSifen(String mensajeRespuestaSifen);
 
     List<DocumentoElectronico> findByEstadoAndCodigoRespuestaSifenInOrderByIdAsc(EstadoDE estado, java.util.Collection<String> codigos);
+
+    List<DocumentoElectronico> findByEstadoAndLoteDeEstadoAndLoteDeCreadoEnBeforeOrderByActualizadoEnAscIdAsc(
+            EstadoDE estado, com.franco.dev.domain.financiero.enums.EstadoLoteDE estadoLote, java.time.LocalDateTime loteCreadoAntes);
 }

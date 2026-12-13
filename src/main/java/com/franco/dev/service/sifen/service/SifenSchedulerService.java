@@ -122,6 +122,9 @@ public class SifenSchedulerService {
 
             // PASO 4: duplicados 1001/1002 que SIFEN puede tener aprobados (#309)
             revisarDuplicados();
+
+            // PASO 5: EN_LOTE de lotes vencidos (0364): SIFEN pide consultar cada CDC (#312)
+            revisarLotesVencidos();
             
         } catch (InterruptedException e) {
             log.error("❌ Procesamiento interrumpido", e);
@@ -409,6 +412,45 @@ public class SifenSchedulerService {
                 documentoElectronicoService.save(actual);
             }
             log.info("🔁 DE {} duplicado revisado en SIFEN: {}", de.getId(), respuesta.getdCodRes());
+        }
+    }
+
+    /** SIFEN responde la consulta de lote hasta 48 h despues del envio; despues, 0364 y hay que ir por CDC. */
+    static final long HORAS_CONSULTA_LOTE = 48;
+    private static final int MAX_LOTES_VENCIDOS_POR_VUELTA = 50;
+
+    /**
+     * Un lote que pasa las 48 h queda ERROR_PERMANENTE (0364) con sus DE en EN_LOTE para siempre (#312). Se consulta
+     * cada CDC: consultarDE lo deja APROBADO, CANCELADO o RECHAZADO. Solo lotes de mas de 48 h: un ERROR_PERMANENTE
+     * por otro codigo puede ser de un lote que SIFEN todavia procesa, y por CDC daria 0420. Si el DE sigue EN_LOTE,
+     * lleva la respuesta y pasa al final de la cola (orden por actualizadoEn), para no tapar a los demas.
+     */
+    void revisarLotesVencidos() {
+        List<com.franco.dev.domain.financiero.DocumentoElectronico> propios = documentoElectronicoService
+                .findEnLoteConLoteEn(EstadoLoteDE.ERROR_PERMANENTE, LocalDateTime.now().minusHours(HORAS_CONSULTA_LOTE))
+                .stream()
+                .filter(de -> esPropioDeEstaFilial(de) && de.getCdc() != null)
+                .limit(MAX_LOTES_VENCIDOS_POR_VUELTA)
+                .collect(Collectors.toList());
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de : propios) {
+            com.roshka.sifen.core.beans.response.RespuestaConsultaDE respuesta;
+            try {
+                respuesta = sifenService.consultarDE(de.getCdc());
+            } catch (RuntimeException e) {
+                log.warn("⚠️ Revisión de lotes vencidos cortada en el DE {}: {}", de.getId(), e.getMessage());
+                return;
+            }
+            com.franco.dev.domain.financiero.DocumentoElectronico actual =
+                    documentoElectronicoService.findById(de.getId()).orElse(null);
+            if (actual != null && actual.getEstado() == EstadoDE.EN_LOTE) {
+                actual.setMensajeRespuestaSifen("Consulta por CDC: " + respuesta.getdCodRes() + " " + respuesta.getdMsgRes());
+                // Con el mismo mensaje que la vuelta anterior Hibernate no ve cambios y @UpdateTimestamp no rota la cola.
+                actual.setActualizadoEn(LocalDateTime.now());
+                documentoElectronicoService.save(actual);
+                log.warn("⚠️ DE {} sigue EN_LOTE tras consultar por CDC: {}", de.getId(), respuesta.getdCodRes());
+            } else {
+                log.info("🔁 DE {} de lote vencido revisado en SIFEN: {}", de.getId(), respuesta.getdCodRes());
+            }
         }
     }
 
