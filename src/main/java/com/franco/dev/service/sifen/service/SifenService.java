@@ -65,7 +65,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -722,6 +721,13 @@ public class SifenService {
             // estado no cambie: antes esta vía sólo escribía el estado, y los DEs actualizados
             // por consulta individual quedaban sin código de respuesta en BD.
             boolean cambios = false;
+
+            if (nuevoEstado == EstadoDE.APROBADO) {
+                // La consulta por CDC no trae el gResProc del DE: el que haya es de un evento (0600). Sin
+                // esto quedaba APROBADO con el codigo del evento, o con el 1001 de un reenvio (#309).
+                codigoRespuesta = "0260";
+                mensajeRespuesta = "Aprobado";
+            }
 
             if (nuevoEstado != null) {
                 de.setEstado(nuevoEstado);
@@ -1466,55 +1472,41 @@ public class SifenService {
     }
 
     /**
-     * Reparte el descuento global de la factura entre sus items, proporcionalmente al
-     * peso de cada uno en el total bruto.
+     * Pone el descuento global de la factura en cada item como {@code dDescGloItem} (EA004, unitario).
      *
-     * <p>Devuelve el descuento <b>de la linea</b>, no el unitario: quien lo consume debe
-     * dividirlo por la cantidad, porque EA004 ({@code dDescGloItem}) se descuenta del
-     * precio unitario.
+     * <p>SIFEN recalcula el de cada item como {@code dPUniProSer * dPorcDescTotal / 100} y rechaza con
+     * 1862 si no coincide con lo informado. Por eso todos salen del mismo porcentaje {@code p}, que va
+     * con 2 decimales (F034) y redondeado hacia arriba: el descuento declarado nunca queda por debajo
+     * del de la factura, asi el total del DE no supera lo cobrado. Lo supera como mucho en el 0,01 %
+     * del bruto. Repartir guaranies enteros por linea alejaba el unitario de ese porcentaje (#307).
      *
-     * <p>El ultimo item absorbe el residuo de redondeo, y cada linea previa se topea contra
-     * lo que queda por repartir, asi la suma cierra exacta siempre. Redondear cada linea por
-     * separado hacia que la suma no cerrara contra el descuento de la factura, y SIFEN lo rechaza
-     * con 1862 ("El descuento global sobre el precio unitario por item no coincidente con
-     * lo informado"). Eso explicaba los 31 rechazos de bodega con cantidad=1, donde el
-     * error unitario/linea no aplicaba.
-     *
-     * @return un arreglo del mismo largo que {@code items}; todo en cero si no hay
-     *         descuento global o el total bruto no es positivo.
+     * @param descuento descuento global, en la moneda de los precios de los items
+     * @return el porcentaje aplicado; cero si no hay descuento o redondea a cero
      */
-    static BigDecimal[] prorratearDescuentoGlobal(List<FacturaLegalItem> items,
-                                                  double descuentoGlobal, double totalBruto) {
-        BigDecimal[] porLinea = new BigDecimal[items.size()];
-        Arrays.fill(porLinea, BigDecimal.ZERO);
-        if (items.isEmpty() || descuentoGlobal <= 0.0 || totalBruto <= 0.0) {
-            return porLinea;
+    static BigDecimal aplicarDescuentoGlobal(List<TgCamItem> items, BigDecimal descuento) {
+        BigDecimal bruto = BigDecimal.ZERO;
+        for (TgCamItem item : items) {
+            bruto = bruto.add(item.getgValorItem().getdPUniProSer().multiply(item.getdCantProSer()));
         }
-
-        BigDecimal global = BigDecimal.valueOf(descuentoGlobal).setScale(0, RoundingMode.HALF_UP);
-        BigDecimal asignado = BigDecimal.ZERO;
-        int ultimo = items.size() - 1;
-
-        for (int i = 0; i < ultimo; i++) {
-            double totalItem = items.get(i).getTotal() != null ? items.get(i).getTotal() : 0.0;
-            BigDecimal linea = BigDecimal.valueOf(descuentoGlobal * (totalItem / totalBruto))
-                    .setScale(0, RoundingMode.HALF_UP);
-            // Cada linea redondeada puede sobrar hasta 0,5; con muchos items ese exceso
-            // acumulado puede pasarse del descuento global. Topeando aca, lo que queda para
-            // el ultimo nunca es negativo y la suma cierra exacta sin necesidad de clamp.
-            BigDecimal disponible = global.subtract(asignado);
-            if (linea.compareTo(disponible) > 0) {
-                linea = disponible;
-            }
-            if (linea.signum() < 0) {
-                linea = BigDecimal.ZERO;
-            }
-            porLinea[i] = linea;
-            asignado = asignado.add(linea);
+        if (descuento.signum() <= 0 || bruto.signum() <= 0) {
+            return BigDecimal.ZERO;
         }
-        // El ultimo cierra la suma exacta contra el descuento de la factura.
-        porLinea[ultimo] = global.subtract(asignado);
-        return porLinea;
+        BigDecimal p = descuento.multiply(BigDecimal.valueOf(100)).divide(bruto, 2, RoundingMode.UP);
+        // Un dTotOpeItem negativo SIFEN lo rechaza con 0160: mejor fallar al armar el DE (la API REST no
+        // topea el descuento contra el total). Hasta 100,05 es redondeo de cantidades o de la conversion
+        // de moneda sobre un descuento del 100 %, y se topea.
+        if (p.compareTo(new BigDecimal("100.05")) > 0) {
+            throw new IllegalArgumentException(String.format(
+                    "El descuento global (%s) supera el total bruto de la factura (%s)", descuento, bruto));
+        }
+        p = p.min(BigDecimal.valueOf(100));
+        if (p.signum() > 0) {
+            for (TgCamItem item : items) {
+                item.getgValorItem().getgValorRestaItem().setdDescGloItem(item.getgValorItem().getdPUniProSer()
+                        .multiply(p).divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
+            }
+        }
+        return p;
     }
 
     private String extraerValorXML(String xml, String tagInicio, String tagFin) {
@@ -1963,7 +1955,11 @@ public class SifenService {
         }
         gPaConEIni.setdMonTiPag(montoPago);
         gPaConEIniList.add(gPaConEIni);
-        gCamCond.setgPaConEIniList(gPaConEIniList);
+        // A credito el pago contado solo va para una entrega inicial, que el filial no registra: con el total
+        // como efectivo SIFEN rechaza con 1552 (#311). Sin la lista, jsifenlib no escribe el grupo.
+        if (!esCredito) {
+            gCamCond.setgPaConEIniList(gPaConEIniList);
+        }
         
         if (esCredito) {
             TgPagCred gPagCred = new TgPagCred();
@@ -1992,17 +1988,6 @@ public class SifenService {
         gDtipDE.setgCamCond(gCamCond);
 
         // Items
-        // Calcular el total bruto (sin descuento) para prorratear el descuento global entre ítems
-        double totalBruto = items.stream()
-                .mapToDouble(it -> it.getTotal() != null ? it.getTotal() : 0.0)
-                .sum();
-        double descuentoGlobal = factura.getDescuento() != null ? factura.getDescuento() : 0.0;
-
-        // Descuento de cada linea, ya redondeado y con el residuo cerrado contra el total.
-        // Se calcula de una sola vez y fuera del loop porque el ultimo item absorbe la
-        // diferencia de redondeo: no se puede decidir item por item.
-        BigDecimal[] descuentoPorLinea = prorratearDescuentoGlobal(items, descuentoGlobal, totalBruto);
-
         List<TgCamItem> gCamItemList = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
             FacturaLegalItem item = items.get(i);
@@ -2098,42 +2083,6 @@ public class SifenService {
 
             TgValorRestaItem gValorRestaItem = new TgValorRestaItem();
 
-            // Descuento global del ítem. EA004 (dDescGloItem) es UNITARIO: el Manual Técnico
-            // v150 define dTotOpeItem (EA008) como
-            //     (precio_unitario - desc_particular - desc_global - anticipos) * cantidad
-            // asi que mandar el descuento de la linea entera lo multiplica por la cantidad.
-            // Con cantidad=1 daba igual y por eso vivio sin detectarse: en bodega produjo
-            // 163 rechazos 1862 y 43 rechazos 0160 (dTotOpeItem negativo) en 60 dias.
-            BigDecimal descuentoLinea = descuentoPorLinea[i];
-            if (descuentoLinea.signum() > 0) {
-                BigDecimal descuentoUnitario = descuentoLinea.divide(cantidad, 4, RoundingMode.HALF_UP);
-
-                // La conversion va ANTES de comparar: precioUnitario ya viene convertido a
-                // la moneda extranjera y el descuento todavia esta en guaranies. Comparar
-                // sin convertir enfrenta miles de Gs contra unidades de USD y la guarda
-                // salta siempre, dejando sin DE a toda factura en moneda extranjera con
-                // descuento global.
-                if (esMonedaExtranjera(factura) && factura.getTipoCambio() != null && factura.getTipoCambio() > 0) {
-                    BigDecimal tipoCambio = BigDecimal.valueOf(factura.getTipoCambio());
-                    descuentoUnitario = descuentoUnitario.divide(tipoCambio, 4, RoundingMode.HALF_UP);
-                }
-
-                // Si el descuento unitario supera el precio, dTotOpeItem sale negativo y
-                // SIFEN rechaza con 0160. Preferible fallar al crear el DE que emitir un
-                // XML invalido: la factura queda visible en vez de rebotar en la SET.
-                if (descuentoUnitario.compareTo(precioUnitario) > 0) {
-                    throw new IllegalArgumentException(String.format(
-                        "El descuento global asignado al item '%s' (%s por unidad) supera su precio unitario (%s). " +
-                        "Descuento de la factura: %s, total del item: %s",
-                        item.getDescripcion(), descuentoUnitario, precioUnitario,
-                        descuentoGlobal, item.getTotal()));
-                }
-
-                gValorRestaItem.setdDescGloItem(descuentoUnitario);
-                log.debug("   Descuento global item '{}': {} por unidad ({} en la linea, cantidad {})",
-                        item.getDescripcion(), descuentoUnitario, descuentoLinea, cantidad);
-            }
-
             gValorItem.setgValorRestaItem(gValorRestaItem);
             gCamItem.setgValorItem(gValorItem);
 
@@ -2170,6 +2119,14 @@ public class SifenService {
 
             gCamItemList.add(gCamItem);
         }
+
+        // Recien aca: el porcentaje sale del bruto tal como va al DE (precio ya convertido, cantidad redondeada).
+        BigDecimal descuentoGlobal = BigDecimal.valueOf(factura.getDescuento() != null ? factura.getDescuento() : 0.0);
+        if (esMonedaExtranjera(factura) && factura.getTipoCambio() != null && factura.getTipoCambio() > 0) {
+            // El descuento vive en guaranies (cobro_detalle); los precios ya estan en la moneda de la factura.
+            descuentoGlobal = descuentoGlobal.divide(BigDecimal.valueOf(factura.getTipoCambio()), 4, RoundingMode.HALF_UP);
+        }
+        aplicarDescuentoGlobal(gCamItemList, descuentoGlobal);
 
         gDtipDE.setgCamItemList(gCamItemList);
         return gDtipDE;

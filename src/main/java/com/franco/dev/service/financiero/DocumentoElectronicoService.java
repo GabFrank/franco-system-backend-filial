@@ -61,6 +61,18 @@ public class DocumentoElectronicoService {
         return repository.findByLoteDe(loteDe);
     }
 
+    /** Los RECHAZADO con alguno de esos codigos, los mas viejos primero. */
+    public List<DocumentoElectronico> findRechazadosConCodigo(java.util.Collection<String> codigos) {
+        return repository.findByEstadoAndCodigoRespuestaSifenInOrderByIdAsc(EstadoDE.RECHAZADO, codigos);
+    }
+
+    /** Los EN_LOTE cuyo lote esta en ese estado y se creo antes de esa fecha; los tocados hace mas tiempo primero. */
+    public List<DocumentoElectronico> findEnLoteConLoteEn(com.franco.dev.domain.financiero.enums.EstadoLoteDE estadoLote,
+                                                          java.time.LocalDateTime loteCreadoAntes) {
+        return repository.findByEstadoAndLoteDeEstadoAndLoteDeCreadoEnBeforeOrderByActualizadoEnAscIdAsc(
+                EstadoDE.EN_LOTE, estadoLote, loteCreadoAntes);
+    }
+
     public List<DocumentoElectronico> findByMensajeRespuestaSifen(String mensajeRespuestaSifen) {
         return repository.findByMensajeRespuestaSifen(mensajeRespuestaSifen);
     }

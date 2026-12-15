@@ -108,6 +108,9 @@ public class SifenSchedulerService {
             // PASO 0: Procesar lotes atrasados en PENDIENTE_ENVIO, ERROR_ENVIO o ERROR_RED (MEJORA: recuperación de lotes huérfanos)
             procesarLotesAtrasados();
             
+            // PASO 0.5: los 0100 de SIFEN dentro de las 72 h vuelven a PENDIENTE (#310)
+            reintentarErroresTransitorios();
+
             // PASO 1: Crear y enviar lotes con DEs pendientes
             crearYEnviarLotes();
             
@@ -116,6 +119,12 @@ public class SifenSchedulerService {
             
             // PASO 3: Consultar lotes en proceso
             consultarLotesPendientes();
+
+            // PASO 4: duplicados 1001/1002 que SIFEN puede tener aprobados (#309)
+            revisarDuplicados();
+
+            // PASO 5: EN_LOTE de lotes vencidos (0364): SIFEN pide consultar cada CDC (#312)
+            revisarLotesVencidos();
             
         } catch (InterruptedException e) {
             log.error("❌ Procesamiento interrumpido", e);
@@ -340,6 +349,109 @@ public class SifenSchedulerService {
 
     private boolean todosPropiosDeEstaFilial(List<com.franco.dev.domain.financiero.DocumentoElectronico> documentos) {
         return !documentos.isEmpty() && documentos.stream().allMatch(this::esPropioDeEstaFilial);
+    }
+
+    /** 0100 «Error inesperado»: falla de SIFEN; consultado por CDC, el DE no existe (#310). */
+    private static final List<String> CODIGOS_TRANSITORIOS = Arrays.asList("0100");
+    /** Pasadas las 72 h de firmado, la DNIT lo toma como extemporáneo (posible sanción): 2 h de margen. */
+    static final long HORAS_MAX_REINTENTO = 70;
+    static final long MINUTOS_ENTRE_REINTENTOS = 30;
+
+    /**
+     * Los DE propios rechazados con un error transitorio de SIFEN, dentro de la ventana, vuelven a PENDIENTE sin lote:
+     * el paso siguiente los manda en un lote nuevo. Si SIFEN si lo tenia, rebota 1001 y lo corrige revisarDuplicados.
+     */
+    void reintentarErroresTransitorios() {
+        LocalDateTime ahora = LocalDateTime.now();
+        // El DE nace al guardar la factura y su dFecFirma es factura.creadoEn: creadoEn del DE es la firma + ms.
+        LocalDateTime creadoDesde = ahora.minusHours(HORAS_MAX_REINTENTO);
+        LocalDateTime respuestaHasta = ahora.minusMinutes(MINUTOS_ENTRE_REINTENTOS);
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de
+                : documentoElectronicoService.findRechazadosConCodigo(CODIGOS_TRANSITORIOS)) {
+            if (!esPropioDeEstaFilial(de) || de.getCreadoEn() == null || de.getCreadoEn().isBefore(creadoDesde)
+                    || (de.getFechaRecepcionSifen() != null && de.getFechaRecepcionSifen().isAfter(respuestaHasta))) {
+                continue;
+            }
+            de.setEstado(EstadoDE.PENDIENTE);
+            de.setLoteDe(null);
+            documentoElectronicoService.save(de);
+            log.info("🔁 DE {} vuelve a PENDIENTE tras {} de SIFEN", de.getId(), de.getCodigoRespuestaSifen());
+        }
+    }
+
+    private static final List<String> CODIGOS_DUPLICADO = Arrays.asList("1001", "1002");
+    private static final int MAX_DUPLICADOS_POR_VUELTA = 50;
+
+    /**
+     * Un DE que vuelve a salir en un lote (reintento de un envio que SIFEN si habia recibido) rebota con 1001/1002 y
+     * queda RECHAZADO aunque SIFEN lo tenga aprobado (#309). Se consulta por CDC: con 0422 y protocolo queda APROBADO
+     * (o CANCELADO). Si sigue RECHAZADO con el codigo de duplicado, lleva el de la consulta, para que no se lo vuelva a
+     * consultar en cada vuelta. Va fuera de la transaccion de los lotes; un error corta hasta la vuelta siguiente.
+     */
+    void revisarDuplicados() {
+        // El tope va despues de filtrar: los ajenos nunca salen del filtro y taparian a los propios.
+        List<com.franco.dev.domain.financiero.DocumentoElectronico> propios =
+                documentoElectronicoService.findRechazadosConCodigo(CODIGOS_DUPLICADO).stream()
+                        .filter(de -> esPropioDeEstaFilial(de) && de.getCdc() != null)
+                        .limit(MAX_DUPLICADOS_POR_VUELTA)
+                        .collect(Collectors.toList());
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de : propios) {
+            com.roshka.sifen.core.beans.response.RespuestaConsultaDE respuesta;
+            try {
+                respuesta = sifenService.consultarDE(de.getCdc());
+            } catch (RuntimeException e) {
+                log.warn("⚠️ Revisión de duplicados cortada en el DE {}: {}", de.getId(), e.getMessage());
+                return;
+            }
+            com.franco.dev.domain.financiero.DocumentoElectronico actual =
+                    documentoElectronicoService.findById(de.getId()).orElse(null);
+            if (actual != null && actual.getEstado() == EstadoDE.RECHAZADO
+                    && CODIGOS_DUPLICADO.contains(actual.getCodigoRespuestaSifen())) {
+                actual.setCodigoRespuestaSifen(respuesta.getdCodRes());
+                actual.setMensajeRespuestaSifen("Consulta por CDC: " + respuesta.getdMsgRes());
+                documentoElectronicoService.save(actual);
+            }
+            log.info("🔁 DE {} duplicado revisado en SIFEN: {}", de.getId(), respuesta.getdCodRes());
+        }
+    }
+
+    /** SIFEN responde la consulta de lote hasta 48 h despues del envio; despues, 0364 y hay que ir por CDC. */
+    static final long HORAS_CONSULTA_LOTE = 48;
+    private static final int MAX_LOTES_VENCIDOS_POR_VUELTA = 50;
+
+    /**
+     * Un lote que pasa las 48 h queda ERROR_PERMANENTE (0364) con sus DE en EN_LOTE para siempre (#312). Se consulta
+     * cada CDC: consultarDE lo deja APROBADO, CANCELADO o RECHAZADO. Solo lotes de mas de 48 h: un ERROR_PERMANENTE
+     * por otro codigo puede ser de un lote que SIFEN todavia procesa, y por CDC daria 0420. Si el DE sigue EN_LOTE,
+     * lleva la respuesta y pasa al final de la cola (orden por actualizadoEn), para no tapar a los demas.
+     */
+    void revisarLotesVencidos() {
+        List<com.franco.dev.domain.financiero.DocumentoElectronico> propios = documentoElectronicoService
+                .findEnLoteConLoteEn(EstadoLoteDE.ERROR_PERMANENTE, LocalDateTime.now().minusHours(HORAS_CONSULTA_LOTE))
+                .stream()
+                .filter(de -> esPropioDeEstaFilial(de) && de.getCdc() != null)
+                .limit(MAX_LOTES_VENCIDOS_POR_VUELTA)
+                .collect(Collectors.toList());
+        for (com.franco.dev.domain.financiero.DocumentoElectronico de : propios) {
+            com.roshka.sifen.core.beans.response.RespuestaConsultaDE respuesta;
+            try {
+                respuesta = sifenService.consultarDE(de.getCdc());
+            } catch (RuntimeException e) {
+                log.warn("⚠️ Revisión de lotes vencidos cortada en el DE {}: {}", de.getId(), e.getMessage());
+                return;
+            }
+            com.franco.dev.domain.financiero.DocumentoElectronico actual =
+                    documentoElectronicoService.findById(de.getId()).orElse(null);
+            if (actual != null && actual.getEstado() == EstadoDE.EN_LOTE) {
+                actual.setMensajeRespuestaSifen("Consulta por CDC: " + respuesta.getdCodRes() + " " + respuesta.getdMsgRes());
+                // Con el mismo mensaje que la vuelta anterior Hibernate no ve cambios y @UpdateTimestamp no rota la cola.
+                actual.setActualizadoEn(LocalDateTime.now());
+                documentoElectronicoService.save(actual);
+                log.warn("⚠️ DE {} sigue EN_LOTE tras consultar por CDC: {}", de.getId(), respuesta.getdCodRes());
+            } else {
+                log.info("🔁 DE {} de lote vencido revisado en SIFEN: {}", de.getId(), respuesta.getdCodRes());
+            }
+        }
     }
 
     /**
