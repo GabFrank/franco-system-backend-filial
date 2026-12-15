@@ -93,6 +93,42 @@ class SifenGenerarXmlTest {
         assertTrue(xml.contains("SignatureValue"), xml);
     }
 
+    /** A crédito no va el pago contado por el total (1552, #311): solo gPagCred con el plazo. */
+    @Test
+    void unaFacturaACreditoNoLlevaPagoContado() throws Exception {
+        SifenConfig config = config();
+        SifenService service = new SifenService(null, null, null, null, null, null, null, null, config);
+        FacturaLegal factura = FacturaElectronicaDePrueba.factura();
+        factura.setCredito(true);
+        List<FacturaLegalItem> items =
+                Collections.singletonList(FacturaElectronicaDePrueba.item("ITEM", 1f, 11000.0));
+
+        DocumentoElectronico de = ReflectionTestUtils.invokeMethod(service,
+                "generarDEDesdeFacturaDatosReales", factura, items);
+        String xml = de.generarXml(GenerationCtx.getDefaultFromConfig(config));
+        String gCamCond = xml.substring(xml.indexOf("<gCamCond>"), xml.indexOf("</gCamCond>"));
+
+        assertTrue(gCamCond.contains("<iCondOpe>2</iCondOpe>"), gCamCond);
+        assertFalse(gCamCond.contains("<gPaConEIni>"), gCamCond);
+        assertTrue(gCamCond.contains("<dPlazoCre>30 días</dPlazoCre>"), gCamCond);
+    }
+
+    @Test
+    void unaFacturaAlContadoSigueConElPagoEnEfectivo() throws Exception {
+        SifenConfig config = config();
+        SifenService service = new SifenService(null, null, null, null, null, null, null, null, config);
+        List<FacturaLegalItem> items =
+                Collections.singletonList(FacturaElectronicaDePrueba.item("ITEM", 1f, 11000.0));
+
+        DocumentoElectronico de = ReflectionTestUtils.invokeMethod(service,
+                "generarDEDesdeFacturaDatosReales", FacturaElectronicaDePrueba.factura(), items);
+        String xml = de.generarXml(GenerationCtx.getDefaultFromConfig(config));
+        String gCamCond = xml.substring(xml.indexOf("<gCamCond>"), xml.indexOf("</gCamCond>"));
+
+        assertTrue(gCamCond.contains("<iCondOpe>1</iCondOpe>"), gCamCond);
+        assertTrue(gCamCond.contains("<gPaConEIni><iTiPago>1</iTiPago>"), gCamCond);
+    }
+
     /**
      * Receptor extranjero (#134): B2F con su pais, cedula extranjera y direccion. Antes salia
      * iTipIDRec=9 con dDTipIDRec "Otro" (la libreria pone la descripcion del enum), que SIFEN rechaza.

@@ -175,6 +175,10 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         }
     }
 
+    static String tituloPagare(int indice, int total) {
+        return "PAGARE A LA ORDEN " + (indice + 1) + "/" + total;
+    }
+
     public Boolean printTicket58mm(VentaCredito ventaCredito, Venta venta, List<VentaItem> ventaItemList, String printerName, List<VentaCreditoCuota> itens, Delivery delivery) throws Exception {
         Boolean ok = null;
         PrintService selectedPrintService = PrinterOutputStream.getPrintServiceByName(printerName);
@@ -310,7 +314,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             escpos.writeLF(valorDs);
             escpos.writeLF("--------------------------------");
             for (int x = 0; x < itens.size(); x++) {
-                escpos.writeLF(center, "PAGARE A LA ORDEN " + x + 1 + "/" + itens.size());
+                escpos.writeLF(center, tituloPagare(x, itens.size()));
                 escpos.feed(1);
                 escpos.write("Total Gs: ");
                 String valorPagare = NumberFormat.getNumberInstance(Locale.GERMAN).format(itens.get(x).getValor().intValue());
