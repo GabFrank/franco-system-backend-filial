@@ -111,6 +111,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         // Se setea explicitamente y no via ModelMapper: son tipos distintos (input -> dto) y el
         // campo es transiente, solo viaja hasta VentaLoteService.
         e.setLotesPreferidos(mapearLotesPreferidos(input));
+        e.setLoteAutomatico(input.getLoteAutomatico());
         e.setComboId(input.getComboId());
         e.setComboCantidad(input.getComboId() != null ? input.getComboCantidad() : null);
         aplicarRastroPrecio(e, input);
@@ -182,7 +183,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         List<LotePreferidoDto> preferidos = new ArrayList<>();
         for (VentaItemLoteInput lote : input.getLotes()) {
             if (lote == null || lote.getLoteId() == null) continue;
-            preferidos.add(new LotePreferidoDto(lote.getLoteId(), lote.getCantidad()));
+            preferidos.add(new LotePreferidoDto(lote.getLoteId(), lote.getCantidad(), lote.getOrigen()));
         }
         return preferidos.isEmpty() ? null : preferidos;
     }

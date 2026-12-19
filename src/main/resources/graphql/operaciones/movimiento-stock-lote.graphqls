@@ -1,5 +1,4 @@
-# Stock por lote disponible en esta filial. Se expone solo como DTO de salida: la entidad
-# MovimientoStockLote no sale nunca por la API.
+# Stock por lote disponible en esta filial.
 #
 # El saldo se deriva del ledger operaciones.movimiento_stock_lote resuelto contra el maestro
 # operaciones.lote, en orden FEFO (fecha de retiro, o vencimiento si no hay retiro).
@@ -56,7 +55,40 @@ type StockLotePresentacionPage {
     getContent: [StockLotePresentacionDto]
 }
 
+# Quien decidio de que lote salio una venta (#321). Igual que en el central.
+enum OrigenAsignacionLote {
+    # El cajero marco o tipeo el lote.
+    ELEGIDO
+    # El cajero confirmo el lote premarcado sin tocarlo.
+    SUGERIDO
+    # Habia un solo lote: no se abrio el selector.
+    UNICO
+    # El cajero cerro el selector sin elegir y asigno el sistema.
+    AUTOMATICO
+    # El sistema cubrio lo que faltaba.
+    COMPLETADO
+}
+
+# Desglose por lote de un movimiento de stock. Solo lectura; subconjunto del tipo del central.
+type MovimientoStockLote {
+    id: ID
+    sucursalId: ID
+    movimientoStockId: ID
+    numeroLote: String
+    # Negativa en las ventas, en unidades base.
+    cantidad: Float
+    referencia: ID
+    estado: Boolean
+    usuarioId: ID
+    creadoEn: Date
+    # Null = sin dato (fila vieja, desktop viejo o movimiento que no es venta).
+    origenAsignacion: OrigenAsignacionLote
+}
+
 extend type Query {
+    # De que lotes salio un movimiento de stock.
+    movimientoStockLotePorMovimiento(movimientoStockId: ID!, sucursalId: ID!): [MovimientoStockLote]
+
     # Saldo por lote de un producto en una sucursal, en orden FEFO. Devuelve todos los estados.
     stockPorLote(productoId: ID!, sucursalId: ID!): [StockLoteDto]
 
