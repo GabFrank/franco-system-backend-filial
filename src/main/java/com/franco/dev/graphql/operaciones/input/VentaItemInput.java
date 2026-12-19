@@ -36,4 +36,9 @@ public class VentaItemInput {
     private Integer comboCantidad;
     /** Lotes elegidos a mano por el cajero. Null o vacío = FEFO puro. */
     private List<VentaItemLoteInput> lotes;
+    /**
+     * True: el cajero cerró el selector sin elegir. False: no. Null: desktop anterior a #321 o producto
+     * sin control de lote.
+     */
+    private Boolean loteAutomatico;
 }

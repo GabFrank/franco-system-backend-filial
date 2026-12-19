@@ -5,6 +5,7 @@ import com.franco.dev.domain.operaciones.MovimientoStock;
 import com.franco.dev.domain.operaciones.MovimientoStockLote;
 import com.franco.dev.domain.operaciones.VentaItem;
 import com.franco.dev.domain.operaciones.dto.LotePreferidoDto;
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import com.franco.dev.domain.productos.Producto;
 import com.franco.dev.service.operaciones.LoteFefoService.AsignacionLote;
 import lombok.AllArgsConstructor;
@@ -88,7 +89,8 @@ public class VentaLoteService {
             if (asignacion.getCantidad() == null || asignacion.getCantidad() <= 0) {
                 continue;
             }
-            creadas.add(construirSalida(item, movimiento, sucursalId, asignacion));
+            creadas.add(construirSalida(item, movimiento, sucursalId, asignacion,
+                    origenDe(asignacion.getLoteId(), preferencias, item.getLoteAutomatico())));
             asignado += asignacion.getCantidad();
         }
 
@@ -97,7 +99,8 @@ public class VentaLoteService {
         if (sinTrazar != null) {
             // Queda anotada en las DOS cuentas, con lo que SUM(hijas) = padre se sigue
             // cumpliendo. El saldo negativo resultante es la deuda de trazabilidad.
-            creadas.add(construirSalida(item, movimiento, sucursalId, sinTrazar));
+            creadas.add(construirSalida(item, movimiento, sucursalId, sinTrazar,
+                    origenDe(null, preferencias, item.getLoteAutomatico())));
             log.warn("Venta item {} producto {}: {} de {} unidades salieron sin lote asignado. "
                             + "Se registran como {}.",
                     item.getId(), producto.getId(), sinTrazar.getCantidad(), cantidadEnUnidades,
@@ -121,6 +124,28 @@ public class VentaLoteService {
         }
         return new LoteFefoService.AsignacionLote(
                 null, LoteFefoService.NUMERO_LOTE_SIN_TRAZAR, faltante);
+    }
+
+    /**
+     * Quién decidió esta porción de la venta (#321). Solo se anota: no cambia el reparto.
+     *
+     * FEFO nunca vuelve a tomar un lote que vino en las preferencias, así que si el lote está ahí la
+     * porción es la que mandó el POS, con el origen que informó. El resto lo asignó el sistema:
+     * AUTOMATICO si el cajero cerró el selector, COMPLETADO si no. Sin {@code loteAutomatico} (desktop
+     * viejo) no se sabe, y queda null.
+     */
+    static OrigenAsignacionLote origenDe(Long loteId, List<LotePreferidoDto> preferencias, Boolean loteAutomatico) {
+        if (loteId != null && preferencias != null) {
+            for (LotePreferidoDto preferida : preferencias) {
+                if (preferida != null && loteId.equals(preferida.getLoteId()) && preferida.getCantidad() != null) {
+                    return preferida.getOrigen();
+                }
+            }
+        }
+        if (loteAutomatico == null) {
+            return null;
+        }
+        return loteAutomatico ? OrigenAsignacionLote.AUTOMATICO : OrigenAsignacionLote.COMPLETADO;
     }
 
     /**
@@ -178,7 +203,8 @@ public class VentaLoteService {
     }
 
     private MovimientoStockLote construirSalida(VentaItem item, MovimientoStock movimiento,
-                                                Long sucursalId, AsignacionLote asignacion) {
+                                                Long sucursalId, AsignacionLote asignacion,
+                                                OrigenAsignacionLote origen) {
         MovimientoStockLote salida = new MovimientoStockLote();
         salida.setSucursalId(sucursalId);
         salida.setMovimientoStockId(movimiento.getId());
@@ -192,6 +218,7 @@ public class VentaLoteService {
         salida.setUsuarioId(item.getUsuario() != null ? item.getUsuario().getId() : null);
         salida.setCreadoEn(item.getCreadoEn() != null ? item.getCreadoEn() : LocalDateTime.now());
         salida.setLote(referenciaLote(asignacion.getLoteId()));
+        salida.setOrigenAsignacion(origen);
         return salida;
     }
 
