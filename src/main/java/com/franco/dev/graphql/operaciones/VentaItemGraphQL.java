@@ -22,6 +22,7 @@ import com.franco.dev.service.operaciones.MovimientoStockService;
 import com.franco.dev.eventos.EventoEmisor;
 import com.franco.dev.eventos.EventosVenta;
 import com.franco.dev.service.operaciones.VentaItemService;
+import com.franco.dev.service.operaciones.VentaLoteService;
 import com.franco.dev.service.operaciones.VentaService;
 import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.productos.PrecioPorSucursalService;
@@ -79,6 +80,9 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     @Autowired
     private FacturaLegalItemService facturaLegalItemService;
+
+    @Autowired
+    private VentaLoteService ventaLoteService;
 
     public Optional<VentaItem> ventaItem(Long id, Long sucId) {
         return service.findById(id);
@@ -239,7 +243,9 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
                 if (ms.getTipoMovimiento() == TipoMovimiento.VENTA 
                     && ms.getEstado() != null && ms.getEstado()) {
                     ms.setEstado(false);
-                    movimientoStockService.saveAndSend(ms, false);
+                    MovimientoStock guardado = movimientoStockService.saveAndSend(ms, false);
+                    // El soft delete del padre no dispara el ON DELETE CASCADE: hay que apagar las hijas (#328).
+                    ventaLoteService.cambiarEstado(guardado, false);
                 }
             }
         }
