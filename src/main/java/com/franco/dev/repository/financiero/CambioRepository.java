@@ -17,4 +17,9 @@ public interface CambioRepository extends HelperRepository<Cambio, Long> {
             "where c.moneda_id = ?1 order by creado_en desc limit 1", nativeQuery = true)
     public Cambio findLastByCambioId(Long id);
 
+    /** El mismo criterio que {@link #findLastByCambioId} mirando hacia atras. Igual que en el central. */
+    @Query(value = "select * from financiero.cambio c " +
+            "where c.moneda_id = ?1 and c.creado_en <= ?2 order by c.creado_en desc limit 1", nativeQuery = true)
+    Cambio findUltimoHasta(Long monedaId, java.time.LocalDateTime instante);
+
 }
