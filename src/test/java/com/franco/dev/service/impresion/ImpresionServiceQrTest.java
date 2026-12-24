@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** QR de los tickets de retiro y de cierre para el lector de caja mayor. */
@@ -36,6 +37,7 @@ class ImpresionServiceQrTest {
 
     @Mock private ImageService imageService;
     @Mock private PrintingService printingService;
+    @Mock private com.franco.dev.repository.financiero.CambioRepository cambioRepository;
     @Mock private SucursalService sucursalService;
     @Mock private TimbradoDetalleService timbradoDetalleService;
     @InjectMocks private ImpresionService service;
@@ -128,5 +130,65 @@ class ImpresionServiceQrTest {
         EscPos escpos = mock(EscPos.class);
         doThrow(new IllegalStateException("QR roto")).when(escpos).write(any(BarCodeWrapperInterface.class), anyString());
         assertDoesNotThrow(() -> ImpresionService.escribirQr(escpos, "frc-24-PDVCAJA-662-24-x-null-null"));
+    }
+
+    private static PdvCajaBalanceDto cierre() {
+        PdvCajaBalanceDto dto = new PdvCajaBalanceDto();
+        dto.setIdCaja(662L);
+        dto.setUsuario(usuario());
+        dto.setFechaApertura(FECHA);
+        dto.setFechaCierre(FECHA.plusHours(8));
+        return dto;
+    }
+
+    private static com.franco.dev.domain.financiero.Cambio cambio(Double valorEnGs) {
+        com.franco.dev.domain.financiero.Cambio c = new com.franco.dev.domain.financiero.Cambio();
+        c.setValorEnGs(valorEnGs);
+        return c;
+    }
+
+    private String imprimir(PdvCajaBalanceDto dto) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(service.printBalance(dto, null, "CAJA 1", out));
+        return new String(out.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    @Test
+    void elCierreLlevaLaCotizacionVigenteALaHoraDeCierre() throws Exception {
+        PdvCajaBalanceDto dto = cierre();
+        when(cambioRepository.findUltimoHasta(2L, dto.getFechaCierre())).thenReturn(cambio(1150.5));
+        when(cambioRepository.findUltimoHasta(3L, dto.getFechaCierre())).thenReturn(cambio(6250.0));
+
+        String ticket = imprimir(dto);
+
+        assertTrue(ticket.contains("COTIZACION DEL DIA"), ticket);
+        assertTrue(ticket.contains("Reales R$:               1.150,5"), ticket);
+        assertTrue(ticket.contains("Dolares D$:                6.250"), ticket);
+        verify(cambioRepository, never()).findLastByCambioId(any());
+    }
+
+    @Test
+    void laCajaAbiertaLlevaLaUltimaCotizacion() throws Exception {
+        PdvCajaBalanceDto dto = cierre();
+        dto.setFechaCierre(null);
+        when(cambioRepository.findLastByCambioId(2L)).thenReturn(cambio(1150.0));
+        when(cambioRepository.findLastByCambioId(3L)).thenReturn(cambio(6250.0));
+
+        String ticket = imprimir(dto);
+
+        assertTrue(ticket.contains("Reales R$:                 1.150"), ticket);
+        assertTrue(ticket.contains("Dolares D$:                6.250"), ticket);
+    }
+
+    @Test
+    void sinCotizacionOConLaConsultaCaidaElTicketSaleEntero() throws Exception {
+        when(cambioRepository.findUltimoHasta(eq(2L), any())).thenThrow(new IllegalStateException("base caida"));
+        when(cambioRepository.findUltimoHasta(eq(3L), any())).thenReturn(cambio(0.0));
+
+        String ticket = imprimir(cierre());
+
+        assertTrue(ticket.contains("Reales R$:                     -"), ticket);
+        assertTrue(ticket.contains("Dolares D$:                    -"), ticket);
+        assertTrue(ticket.contains("FIRMA"), ticket);
     }
 }
