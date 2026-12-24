@@ -19,4 +19,6 @@ public interface FacturaLegalItemRepository extends HelperRepository<FacturaLega
 
     public List<FacturaLegalItem> findByFacturaLegalId(Long id);
 
+    List<FacturaLegalItem> findByVentaItemId(Long ventaItemId);
+
 }

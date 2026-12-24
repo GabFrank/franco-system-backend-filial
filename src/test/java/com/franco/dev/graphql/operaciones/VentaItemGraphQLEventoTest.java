@@ -3,10 +3,15 @@ package com.franco.dev.graphql.operaciones;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.VentaItem;
 import com.franco.dev.eventos.EventoEmisor;
+import com.franco.dev.domain.financiero.FacturaLegal;
+import com.franco.dev.domain.operaciones.MovimientoStock;
+import com.franco.dev.domain.operaciones.enums.TipoMovimiento;
 import com.franco.dev.service.financiero.CambioService;
+import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.operaciones.MovimientoStockService;
 import com.franco.dev.service.operaciones.VentaItemService;
 import com.franco.dev.service.operaciones.VentaService;
+import graphql.GraphQLException;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -20,7 +25,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** deleteVentaItem sigue igual que en develop (sin TX de afuera, mismo resultado) y solo avisa si borro. */
+/**
+ * deleteVentaItem: todo o nada en una sola transaccion, rechaza el item ya facturado (#295) y avisa solo si
+ * borro. El aviso se anota en la misma transaccion: si el borrado se revierte, no sale.
+ */
 class VentaItemGraphQLEventoTest {
 
     private final VentaItemService service = mock(VentaItemService.class);
@@ -28,6 +36,7 @@ class VentaItemGraphQLEventoTest {
     private final VentaService ventaService = mock(VentaService.class);
     private final CambioService cambio = mock(CambioService.class);
     private final EventoEmisor emisor = mock(EventoEmisor.class);
+    private final FacturaLegalItemService facturaItems = mock(FacturaLegalItemService.class);
     private final VentaItemGraphQL g = new VentaItemGraphQL();
 
     VentaItemGraphQLEventoTest() {
@@ -36,6 +45,7 @@ class VentaItemGraphQLEventoTest {
         ReflectionTestUtils.setField(g, "ventaService", ventaService);
         ReflectionTestUtils.setField(g, "cambioService", cambio);
         ReflectionTestUtils.setField(g, "eventoEmisor", emisor);
+        ReflectionTestUtils.setField(g, "facturaLegalItemService", facturaItems);
         when(cambio.findLastValorEnGsByMonedaIdOrDefault(anyLong(), anyDouble())).thenReturn(1.0);
         when(movs.findByReferencia(anyLong())).thenReturn(Collections.emptyList());
         when(service.findByVentaId(anyLong())).thenReturn(Collections.emptyList());
@@ -54,8 +64,28 @@ class VentaItemGraphQLEventoTest {
     }
 
     @Test
-    void laTransaccionNoCambia() throws Exception {
-        assertNull(VentaItemGraphQL.class.getMethod("deleteVentaItem", Long.class, Long.class).getAnnotation(Transactional.class));
+    void borraEnUnaSolaTransaccion() throws Exception {
+        assertNotNull(VentaItemGraphQL.class.getMethod("deleteVentaItem", Long.class, Long.class).getAnnotation(Transactional.class));
+    }
+
+    @Test
+    void unItemFacturadoSeRechazaSinTocarNada() {
+        MovimientoStock ms = new MovimientoStock();
+        ms.setTipoMovimiento(TipoMovimiento.VENTA);
+        ms.setEstado(true);
+        when(movs.findByReferencia(9L)).thenReturn(Collections.singletonList(ms));
+        when(service.findById(9L)).thenReturn(Optional.of(item()));
+        FacturaLegal factura = new FacturaLegal();
+        factura.setNumeroFactura(4321);
+        when(facturaItems.findFacturaVigenteDeVentaItem(9L)).thenReturn(factura);
+
+        GraphQLException e = assertThrows(GraphQLException.class, () -> g.deleteVentaItem(9L, null));
+
+        assertTrue(e.getMessage().contains("factura N° 4321"), e.getMessage());
+        assertTrue(ms.getEstado());
+        verify(movs, never()).saveAndSend(any(), any());
+        verify(service, never()).deleteById(any());
+        verifyNoInteractions(ventaService, emisor);
     }
 
     @Test
@@ -66,7 +96,7 @@ class VentaItemGraphQLEventoTest {
         assertTrue(g.deleteVentaItem(9L, null));
         InOrder o = inOrder(service, emisor);
         o.verify(service).deleteById(9L);
-        o.verify(emisor).emitirEnNuevaTx(eq("venta.item_eliminado"), eq("media"), isNull(), eq("venta/123"),
+        o.verify(emisor).emitir(eq("venta.item_eliminado"), eq("media"), isNull(), eq("venta/123"),
                 argThat((Map<String, Object> d) -> Long.valueOf(123L).equals(d.get("venta_id")) && Double.valueOf(30000.0).equals(d.get("valor_total"))));
     }
 
@@ -92,14 +122,14 @@ class VentaItemGraphQLEventoTest {
         when(service.findById(9L)).thenReturn(Optional.of(item()));
         when(service.deleteById(9L)).thenReturn(true);
         assertTrue(g.deleteVentaItem(9L, null));
-        org.mockito.Mockito.verify(emisor, org.mockito.Mockito.never()).emitirEnNuevaTx(any(), any(), any(), any(), any());
+        org.mockito.Mockito.verify(emisor, org.mockito.Mockito.never()).emitir(any(), any(), any(), any(), any());
     }
 
     @Test
     void unErrorAlArmarElAvisoNoCambiaElResultado() {
         when(service.findById(9L)).thenReturn(Optional.of(item()));
         when(service.deleteById(9L)).thenReturn(true);
-        org.mockito.Mockito.doThrow(new IllegalStateException("lazy")).when(emisor).emitirEnNuevaTx(any(), any(), any(), any(), any());
+        org.mockito.Mockito.doThrow(new IllegalStateException("lazy")).when(emisor).emitir(any(), any(), any(), any(), any());
         assertTrue(g.deleteVentaItem(9L, null));
     }
 }
