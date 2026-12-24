@@ -1,5 +1,6 @@
 package com.franco.dev.service.financiero;
 
+import com.franco.dev.domain.financiero.FacturaLegal;
 import com.franco.dev.domain.financiero.FacturaLegalItem;
 import com.franco.dev.repository.financiero.FacturaLegalItemRepository;
 import com.franco.dev.service.CrudService;
@@ -22,6 +23,14 @@ public class FacturaLegalItemService extends CrudService<FacturaLegalItem, Factu
 
     public List<FacturaLegalItem> findByFacturaLegalId(Long id) {
         return repository.findByFacturaLegalId(id);
+    }
+
+    /** La factura vigente que incluye ese item de venta, o null. Una factura cancelada no cuenta (#295). */
+    public FacturaLegal findFacturaVigenteDeVentaItem(Long ventaItemId) {
+        return repository.findByVentaItemId(ventaItemId).stream()
+                .map(FacturaLegalItem::getFacturaLegal)
+                .filter(f -> f != null && !Boolean.FALSE.equals(f.getActivo()))
+                .findFirst().orElse(null);
     }
 
     @Override
