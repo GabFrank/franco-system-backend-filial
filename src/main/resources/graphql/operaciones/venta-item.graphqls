@@ -35,6 +35,8 @@ input VentaItemInput {
     # casi todas las ventas. No se persiste: solo sesga la asignacion, y el registro real de que
     # salio de cada lote queda en el ledger operaciones.movimiento_stock_lote.
     lotes: [VentaItemLoteInput]
+    # true = el cajero cerro el selector de lote sin elegir. Omitir si el producto no lleva lote (#321).
+    loteAutomatico: Boolean
     # Rastro de la conversion cuando el precio de lista esta en otra moneda que la de cobro (V110.5):
     # su moneda, el precio en esa moneda y la cotizacion (moneda de cobro por unidad). Omitir = sin conversion.
     precioMonedaId: Int
@@ -53,6 +55,8 @@ input VentaItemInput {
 input VentaItemLoteInput {
     loteId: ID
     cantidad: Float
+    # Como llego el lote a la venta: ELEGIDO, SUGERIDO o UNICO (#321).
+    origen: OrigenAsignacionLote
 }
 
 extend type Query {

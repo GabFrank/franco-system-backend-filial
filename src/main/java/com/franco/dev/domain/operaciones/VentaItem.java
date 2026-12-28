@@ -123,4 +123,8 @@ public class VentaItem implements Serializable {
      */
     @Transient
     private List<LotePreferidoDto> lotesPreferidos;
+
+    /** El cajero cerró el selector de lote sin elegir. No se persiste. Ver {@code VentaItemInput}. */
+    @Transient
+    private Boolean loteAutomatico;
 }

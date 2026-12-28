@@ -1,5 +1,6 @@
 package com.franco.dev.graphql.operaciones;
 
+import com.franco.dev.domain.operaciones.MovimientoStockLote;
 import com.franco.dev.domain.operaciones.dto.StockLoteDto;
 import com.franco.dev.domain.operaciones.dto.StockLotePresentacionDto;
 import com.franco.dev.domain.productos.Presentacion;
@@ -16,8 +17,7 @@ import java.util.List;
 /**
  * Consulta de stock por lote de esta filial.
  *
- * Solo lectura y solo DTOs: la entidad MovimientoStockLote no sale por la API. El descuento por
- * venta no se expone como mutation porque lo dispara la propia venta, no el cliente.
+ * Solo lectura. El descuento por venta no se expone como mutation porque lo dispara la propia venta, no el cliente.
  */
 @Component
 public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver {
@@ -27,6 +27,11 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver {
 
     @Autowired
     private PresentacionService presentacionService;
+
+    /** Desglose por lote de un movimiento, con quién decidió cada lote (#321). */
+    public List<MovimientoStockLote> movimientoStockLotePorMovimiento(Long movimientoStockId, Long sucursalId) {
+        return service.desglosePorMovimiento(movimientoStockId, sucursalId);
+    }
 
     /** Saldo por lote en unidades base, en orden FEFO. Devuelve todos los estados. */
     public List<StockLoteDto> stockPorLote(Long productoId, Long sucursalId) {

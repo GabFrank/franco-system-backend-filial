@@ -286,7 +286,7 @@ public class EventoEmisor {
     }
 
     /**
-     * En una TX propia (REQUIRES_NEW), para hechos que ocurren fuera de una TX (deleteVentaItem) o del
+     * En una TX propia (REQUIRES_NEW), para hechos que ocurren fuera de una TX o del
      * propio nodo (latido). Nunca lanza: un fallo se cuenta en fallosEmisor.
      */
     public void emitirEnNuevaTx(String tipo, String gravedad, Long usuarioId, String sujeto, Map<String, Object> datos) {

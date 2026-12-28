@@ -1,5 +1,6 @@
 package com.franco.dev.graphql.operaciones.input;
 
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import lombok.Data;
 
 /**
@@ -12,4 +13,6 @@ import lombok.Data;
 public class VentaItemLoteInput {
     private Long loteId;
     private Double cantidad;
+    /** ELEGIDO, SUGERIDO o UNICO. Null si el desktop es anterior a #321. */
+    private OrigenAsignacionLote origen;
 }

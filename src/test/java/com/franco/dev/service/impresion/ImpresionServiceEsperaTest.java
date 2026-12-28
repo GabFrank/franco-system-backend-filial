@@ -43,6 +43,7 @@ class ImpresionServiceEsperaTest {
 
     @Mock private ImageService imageService;
     @Mock private PrintingService printingService;
+    @Mock private com.franco.dev.repository.financiero.CambioRepository cambioRepository;
     @Mock private SucursalService sucursalService;
     @Mock private TimbradoDetalleService timbradoDetalleService;
     @InjectMocks private ImpresionService service;

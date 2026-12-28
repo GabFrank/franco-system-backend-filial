@@ -2,6 +2,7 @@ package com.franco.dev.graphql.operaciones;
 
 import com.franco.dev.service.operaciones.MonedaVenta;
 import com.franco.dev.domain.financiero.Cambio;
+import com.franco.dev.domain.financiero.FacturaLegal;
 import com.franco.dev.domain.operaciones.MovimientoStock;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.VentaItem;
@@ -9,6 +10,7 @@ import com.franco.dev.domain.operaciones.enums.TipoMovimiento;
 import com.franco.dev.domain.operaciones.dto.LotePreferidoDto;
 import com.franco.dev.graphql.operaciones.input.VentaItemInput;
 import com.franco.dev.domain.financiero.Moneda;
+import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.operaciones.RastroPrecio;
 import org.slf4j.Logger;
@@ -25,6 +27,7 @@ import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.productos.PrecioPorSucursalService;
 import com.franco.dev.service.productos.PresentacionService;
 import com.franco.dev.service.productos.ProductoService;
+import graphql.GraphQLException;
 import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
@@ -74,6 +77,9 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
     @Autowired
     private EventoEmisor eventoEmisor;
 
+    @Autowired
+    private FacturaLegalItemService facturaLegalItemService;
+
     public Optional<VentaItem> ventaItem(Long id, Long sucId) {
         return service.findById(id);
     }
@@ -111,6 +117,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         // Se setea explicitamente y no via ModelMapper: son tipos distintos (input -> dto) y el
         // campo es transiente, solo viaja hasta VentaLoteService.
         e.setLotesPreferidos(mapearLotesPreferidos(input));
+        e.setLoteAutomatico(input.getLoteAutomatico());
         e.setComboId(input.getComboId());
         e.setComboCantidad(input.getComboId() != null ? input.getComboCantidad() : null);
         aplicarRastroPrecio(e, input);
@@ -182,7 +189,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         List<LotePreferidoDto> preferidos = new ArrayList<>();
         for (VentaItemLoteInput lote : input.getLotes()) {
             if (lote == null || lote.getLoteId() == null) continue;
-            preferidos.add(new LotePreferidoDto(lote.getLoteId(), lote.getCantidad()));
+            preferidos.add(new LotePreferidoDto(lote.getLoteId(), lote.getCantidad(), lote.getOrigen()));
         }
         return preferidos.isEmpty() ? null : preferidos;
     }
@@ -206,10 +213,21 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         ventaService.saveAndSend(venta, false);
     }
 
+    /**
+     * Todo o nada: la devolucion del stock, el borrado y el total de la venta van en una sola transaccion.
+     * Un item que ya esta en una factura vigente no se borra: el stock volvia y la factura quedaba con una
+     * linea sin item, o el borrado fallaba con el stock ya devuelto, segun la FK de cada base (#295).
+     */
+    @Transactional
     public Boolean deleteVentaItem(Long id, Long sucId) {
         VentaItem ventaItem = service.findById(id).orElse(null);
         Venta venta = null;
         if (ventaItem != null) {
+            FacturaLegal factura = facturaLegalItemService.findFacturaVigenteDeVentaItem(id);
+            if (factura != null) {
+                throw new GraphQLException("El ítem está en la factura N° " + factura.getNumeroFactura()
+                        + ". Para eliminarlo, primero cancelá esa factura en Facturas legales.");
+            }
             venta = ventaItem.getVenta();
             
             // Antes de eliminar el VentaItem, desactivar todos los movimientos de stock asociados
@@ -228,12 +246,12 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         Boolean ok = service.deleteById(id);
         if (venta != null)
             calcularTotalVenta(venta);
-        // Aviso venta.item_eliminado recien con el borrado hecho. La TX de este metodo no se toca
-        // (sigue sin TX de afuera, como en develop): el aviso va en una TX propia y nunca cambia el resultado.
+        // Aviso venta.item_eliminado recien con el borrado hecho y en esta misma TX: si el borrado se revierte,
+        // el aviso tampoco sale. Se anota con savepoint, asi que un fallo del aviso no cambia el resultado.
         // Apagado no arma nada; armar el aviso (relaciones LAZY) nunca cambia el resultado del borrado.
         if (Boolean.TRUE.equals(ok) && ventaItem != null && eventoEmisor.encendido()) {
             try {
-                eventoEmisor.emitirEnNuevaTx("venta.item_eliminado", "media",
+                eventoEmisor.emitir("venta.item_eliminado", "media",
                         ventaItem.getUsuario() != null ? ventaItem.getUsuario().getId() : null,
                         venta != null ? "venta/" + venta.getId() : "venta-item/" + id,
                         EventosVenta.itemEliminado(ventaItem, venta));

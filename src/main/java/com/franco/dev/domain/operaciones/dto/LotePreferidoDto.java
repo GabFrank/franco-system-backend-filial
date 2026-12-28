@@ -1,5 +1,6 @@
 package com.franco.dev.domain.operaciones.dto;
 
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -19,4 +20,6 @@ import lombok.NoArgsConstructor;
 public class LotePreferidoDto {
     private Long loteId;
     private Double cantidad;
+    /** Cómo llegó el lote a la venta. Null si el desktop es anterior a #321. */
+    private OrigenAsignacionLote origen;
 }

@@ -1,5 +1,6 @@
 package com.franco.dev.domain.operaciones;
 
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import com.franco.dev.domain.productos.Presentacion;
 import com.franco.dev.domain.productos.Producto;
 import lombok.AllArgsConstructor;
@@ -8,6 +9,8 @@ import lombok.NoArgsConstructor;
 
 import javax.persistence.Column;
 import javax.persistence.Entity;
+import javax.persistence.EnumType;
+import javax.persistence.Enumerated;
 import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
@@ -112,4 +115,9 @@ public class MovimientoStockLote implements Serializable {
 
     @Column(name = "creado_en", nullable = false)
     private LocalDateTime creadoEn;
+
+    /** Quién decidió el lote de una venta. Null = sin dato. Ver VentaLoteService. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "origen_asignacion")
+    private OrigenAsignacionLote origenAsignacion;
 }

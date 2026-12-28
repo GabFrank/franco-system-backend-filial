@@ -21,14 +21,18 @@ public class RetryableDataSource extends AbstractDataSource {
 
     private final DataSource dataSource;
 
+    /**
+     * Un reintento, para un corte breve de la base. Con spring.datasource.hikari.connection-timeout un
+     * pedido sin conexion falla en unos 11 s; con 10 intentos de 30 s quedaba 332 s colgado (#323).
+     */
     @Override
-    @Retryable(maxAttempts = 10, backoff = @Backoff(multiplier = 1.3, maxDelay = 10000))
+    @Retryable(maxAttempts = 2, backoff = @Backoff(multiplier = 1.3, maxDelay = 10000))
     public Connection getConnection() throws SQLException {
         return dataSource.getConnection();
     }
 
     @Override
-    @Retryable(maxAttempts = 5, backoff = @Backoff(multiplier = 1.3, maxDelay = 10000))
+    @Retryable(maxAttempts = 2, backoff = @Backoff(multiplier = 1.3, maxDelay = 10000))
     public Connection getConnection(String username, String password) throws SQLException {
         log.info("getting connection by username and password ...");
         return dataSource.getConnection(username, password);

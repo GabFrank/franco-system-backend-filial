@@ -4,6 +4,8 @@ import com.franco.dev.domain.administrativo.Marcacion;
 import com.franco.dev.domain.empresarial.Sucursal;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.graphql.financiero.input.PdvCajaBalanceDto;
+import com.franco.dev.domain.financiero.Cambio;
+import com.franco.dev.repository.financiero.CambioRepository;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.TimbradoDetalleService;
 import com.franco.dev.service.impresion.dto.GastoDto;
@@ -60,11 +62,30 @@ public class ImpresionService {
     @Autowired
     private SucursalService sucursalService;
     @Autowired
+    private CambioRepository cambioRepository;
+    @Autowired
     private TimbradoDetalleService timbradoDetalleService;
     private Sucursal sucursal = null;
 
     private double safeDouble(Double value) {
         return value != null ? value : 0.0;
+    }
+
+    /**
+     * Guaranies por unidad de la moneda al cierre de la caja (abierta: la ultima cargada), con el criterio del PDV.
+     * "-" si no hay o si la consulta falla: la cotizacion nunca deja a la caja sin su ticket.
+     */
+    private String cotizacionAlCierre(Long monedaId, LocalDateTime fechaCierre) {
+        try {
+            Cambio cambio = fechaCierre != null ? cambioRepository.findUltimoHasta(monedaId, fechaCierre)
+                    : cambioRepository.findLastByCambioId(monedaId);
+            if (cambio != null && cambio.getValorEnGs() != null && cambio.getValorEnGs() > 0) {
+                return NumberFormat.getNumberInstance(Locale.GERMAN).format(cambio.getValorEnGs());
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo leer la cotizacion de la moneda {}: {}", monedaId, e.getMessage());
+        }
+        return "-";
     }
 
     public Boolean printBalance(PdvCajaBalanceDto balanceDto, String printerName, String local) {
@@ -94,6 +115,9 @@ public class ImpresionService {
                 impresora = printingService.getPrintService(printerName);
             }
             if (destino != null || impresora != null) {
+                // Antes de abrir la salida: un error a mitad del ticket lo dejaria cortado
+                String cotizacionRs = cotizacionAlCierre(2L, balanceDto.getFechaCierre());
+                String cotizacionDs = cotizacionAlCierre(3L, balanceDto.getFechaCierre());
                 OutputStream salida = destino != null ? destino : salidaA(impresora, esperarEnvio);
                 // creating the EscPosImage, need buffered image and algorithm.
                 DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
@@ -277,6 +301,10 @@ public class ImpresionService {
                     escpos.write(" ");
                 }
                 escpos.writeLF(valorDsDiferencia);
+                escpos.writeLF("--------------------------------");
+                escpos.writeLF(center, "COTIZACION DEL DIA");
+                escpos.writeLF(String.format("Reales R$: %21s", cotizacionRs));
+                escpos.writeLF(String.format("Dolares D$: %20s", cotizacionDs));
 //                escpos.writeLF("--------------------------------");
 //                escpos.writeLF(center, "VENTA TOTAL");
 //                String valorGsVenta = NumberFormat.getNumberInstance(Locale.GERMAN).format((int) safeDouble(balanceDto.getTotalVentaGs()));
