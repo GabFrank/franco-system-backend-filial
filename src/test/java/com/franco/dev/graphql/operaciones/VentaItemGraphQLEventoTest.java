@@ -10,6 +10,7 @@ import com.franco.dev.service.financiero.CambioService;
 import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.operaciones.MovimientoStockService;
 import com.franco.dev.service.operaciones.VentaItemService;
+import com.franco.dev.service.operaciones.VentaLoteService;
 import com.franco.dev.service.operaciones.VentaService;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +39,7 @@ class VentaItemGraphQLEventoTest {
     private final CambioService cambio = mock(CambioService.class);
     private final EventoEmisor emisor = mock(EventoEmisor.class);
     private final FacturaLegalItemService facturaItems = mock(FacturaLegalItemService.class);
+    private final VentaLoteService lotes = mock(VentaLoteService.class);
     private final VentaItemGraphQL g = new VentaItemGraphQL();
 
     VentaItemGraphQLEventoTest() {
@@ -46,6 +49,7 @@ class VentaItemGraphQLEventoTest {
         ReflectionTestUtils.setField(g, "cambioService", cambio);
         ReflectionTestUtils.setField(g, "eventoEmisor", emisor);
         ReflectionTestUtils.setField(g, "facturaLegalItemService", facturaItems);
+        ReflectionTestUtils.setField(g, "ventaLoteService", lotes);
         when(cambio.findLastValorEnGsByMonedaIdOrDefault(anyLong(), anyDouble())).thenReturn(1.0);
         when(movs.findByReferencia(anyLong())).thenReturn(Collections.emptyList());
         when(service.findByVentaId(anyLong())).thenReturn(Collections.emptyList());
@@ -85,7 +89,34 @@ class VentaItemGraphQLEventoTest {
         assertTrue(ms.getEstado());
         verify(movs, never()).saveAndSend(any(), any());
         verify(service, never()).deleteById(any());
-        verifyNoInteractions(ventaService, emisor);
+        verifyNoInteractions(ventaService, emisor, lotes);
+    }
+
+    private MovimientoStock movimiento(TipoMovimiento tipo, boolean activo) {
+        MovimientoStock ms = new MovimientoStock();
+        ms.setTipoMovimiento(tipo);
+        ms.setEstado(activo);
+        return ms;
+    }
+
+    /** El desglose por lote se apaga junto con su movimiento; el resto no se toca (#328). */
+    @Test
+    void devuelveTambienElStockDelLote() {
+        MovimientoStock venta = movimiento(TipoMovimiento.VENTA, true);
+        MovimientoStock guardado = movimiento(TipoMovimiento.VENTA, false);
+        MovimientoStock yaApagado = movimiento(TipoMovimiento.VENTA, false);
+        MovimientoStock compra = movimiento(TipoMovimiento.COMPRA, true);
+        when(movs.findByReferencia(9L)).thenReturn(Arrays.asList(venta, yaApagado, compra));
+        when(movs.saveAndSend(venta, false)).thenReturn(guardado);
+        when(service.findById(9L)).thenReturn(Optional.of(item()));
+        when(service.deleteById(9L)).thenReturn(true);
+
+        assertTrue(g.deleteVentaItem(9L, null));
+
+        assertFalse(venta.getEstado());
+        assertTrue(compra.getEstado());
+        verify(lotes).cambiarEstado(same(guardado), eq(false));
+        verifyNoMoreInteractions(lotes);
     }
 
     @Test
